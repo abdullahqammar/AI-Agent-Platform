@@ -449,6 +449,11 @@ export const platformAdmins = pgTable("platform_admins", {
   grantedAt: instant("granted_at").notNull().defaultNow(),
 });
 
+export const siteIdentityImages = pgTable("site_identity_images", {
+  digest: text("digest").primaryKey(),
+  png: text("png").notNull(),
+});
+
 export const siteIdentityVersions = pgTable("site_identity_versions", {
   version: integer("version").primaryKey(),
   actorId: text("actor_id").notNull(),
@@ -457,4 +462,7 @@ export const siteIdentityVersions = pgTable("site_identity_versions", {
   tagline: text("tagline").notNull(),
   title: text("title").notNull(),
   description: text("description").notNull(),
+  socialTitle: text("social_title").notNull().default(""),
+  socialDescription: text("social_description").notNull().default(""),
+  images: jsonb("images").notNull().default({}),
 });

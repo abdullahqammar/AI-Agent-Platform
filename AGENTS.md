@@ -112,3 +112,11 @@ Do not report a milestone as complete while a required acceptance check remains 
 
 Follow docs/AGENTFLOW_MASTER_PRODUCT_BLUEPRINT.md and the handbook for product direction. Prioritize the configurable AI Business Assistant alongside workspace invitations. Prove the full local conversation flow and explicitly report provider acceptance. Before each commit and push verify cwd, repository root, branch and fetch/push destination. Commit completed AgentFlow milestones and verify the pushed revision. OnPlas is reference only.
 Follow docs/AI_BUSINESS_ASSISTANT.md for the first-agent acceptance criteria and docs/AGENTFLOW_DOCUMENTATION_UPDATE_PROTOCOL.md when recording milestones.
+
+## Shared engineering toolkit
+
+For any compatible coding agent, the shared toolkit is maintained at https://github.com/abdullahqammar/ai-dev-toolkit. Locate its authorized, read-only checkout among the repositories attached to the current environment. If it is missing, report that before using a toolkit skill. Keep the skill collection outside AgentFlow. AgentFlow remains the sole development target, and its security rules, architecture and owner instructions take precedence.
+
+Read the toolkit's `AGENT-BOOTSTRAP.md` and `AGENTS.md` for orientation. Select a relevant skill from `skills/catalog.json` or `skills/INDEX.md`, then read only that skill and the supporting material needed for the task. Review provenance, license, executable scripts, dependencies and required permissions before use. Native skill discovery depends on the host. An agent with ordinary repository read access can use the same discovery files directly. Use `mcp/` for connection guidance and verify tool availability and authentication in the current environment before relying on a service.
+
+For authorized parallel development, use `workflows/cross-provider-parallel.md`, `agents/roles/` and `templates/collaboration/`. Assign one owner per task and agree on interface contracts, shared-file ownership and migration order before editing. Isolate changes on separate branches or permitted worktrees. Hand off the revision, changes, test evidence and remaining risks for independent review and verification. Keep OnPlas and all other reference repositories read-only.

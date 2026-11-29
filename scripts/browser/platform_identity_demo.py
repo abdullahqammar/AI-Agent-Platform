@@ -1,4 +1,5 @@
 """Run after npm run build. Uses only a new disposable loopback PostgreSQL container."""
+import base64
 import os
 import secrets
 import shutil
@@ -7,6 +8,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from urllib.parse import urljoin
 from urllib.request import urlopen
 
 from playwright.sync_api import expect, sync_playwright
@@ -49,6 +51,26 @@ def check_browser(base, query):
             expect(stale.get_by_label("Platform name")).to_be_visible()
             version = int(query("select count(*) from site_identity_versions")) + 1
             name = f"Fixture {width}"
+            page.locator('[name="logo"]').set_input_files({
+                "name": "invalid.png", "mimeType": "image/png", "buffer": b"invalid image"
+            })
+            page.get_by_role("button", name="Save site identity").click()
+            expect(page.get_by_role("status")).to_contain_text("Check the image format")
+            assert int(query("select count(*) from site_identity_versions")) == version - 1
+            for index, slot in enumerate(["logo", "alternate", "favicon", "app", "sharing"]):
+                encoded = page.evaluate("""color => {
+                  const canvas = document.createElement('canvas');
+                  canvas.width = canvas.height = 320;
+                  const ctx = canvas.getContext('2d');
+                  ctx.fillStyle = color;
+                  ctx.fillRect(0, 0, 320, 320);
+                  return canvas.toDataURL().split(',')[1];
+                }""", f"rgb({width % 255},{index * 40},128)")
+                page.locator(f'[name="{slot}"]').set_input_files({
+                    "name": f"{slot}.png", "mimeType": "image/png", "buffer": base64.b64decode(encoded)
+                })
+            page.get_by_label("Sharing title", exact=True).fill(f"{name} social")
+            page.get_by_label("Sharing description", exact=True).fill(f"{name} sharing description")
             for label, value in [("Platform name", name), ("Tagline", f"{name} tagline"),
                                  ("Page title", f"{name} title"), ("Search description", f"{name} description")]:
                 page.get_by_label(label, exact=True).fill(value)
@@ -62,8 +84,26 @@ def check_browser(base, query):
             public.goto(base + "/login")
             expect(public).to_have_title(f"{name} title")
             expect(public.locator(".brand:visible")).to_have_text(name)
-            expect(public.locator('meta[property="og:description"]')).to_have_attribute("content", f"{name} description")
+            expect(public.locator('meta[property="og:description"]')).to_have_attribute("content", f"{name} sharing description")
             expect(public.locator(".entry-footer")).to_have_text(f"{name} tagline")
+            expect(public.locator('meta[property="og:title"]')).to_have_attribute("content", f"{name} social")
+            image = public.locator('meta[property="og:image"]').get_attribute("content")
+            response = public.request.get(image)
+            assert response.ok and response.headers["content-type"] == "image/png"
+            assert response.body().startswith(b"\x89PNG") and "immutable" in response.headers["cache-control"]
+            for selector in ['link[rel="icon"]', 'link[rel="apple-touch-icon"]']:
+                href = public.locator(selector).first.get_attribute("href")
+                assert href and "/identity-images/" in href and public.request.get(urljoin(base, href)).ok
+            logos = public.locator('.brand img').evaluate_all("(imgs) => imgs.map(img => img.src)")
+            assert len(set(logos)) == 2 and all(public.request.get(src).ok for src in logos)
+            page.get_by_label("Remove primary logo", exact=True).check()
+            page.get_by_role("button", name="Save site identity").click()
+            expect(page.get_by_role("link", name="View current primary logo")).to_have_count(0)
+            expect(page.get_by_role("link", name="View current logo for dark backgrounds")).to_be_visible()
+            version += 1
+            public.reload()
+            assert public.locator('.mobile-brand .brand-icon').count() == 1
+            assert public.request.get(image).ok
             query(f"""delete from platform_admins where user_id=(select id from "user" where email='{email}')""")
             page.get_by_label("Platform name").fill("Revoked update")
             page.get_by_role("button", name="Save site identity").click()

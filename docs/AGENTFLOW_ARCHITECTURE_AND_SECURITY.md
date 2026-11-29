@@ -106,3 +106,7 @@ ON CONFLICT DO NOTHING;
 ```
 
 To revoke that same grant, execute `DELETE FROM platform_admins WHERE user_id = '<verified authentication ID>';`. Access is checked again on the next save, including submissions from previously opened forms. The restricted local application role owns its development tables. These application checks assume trusted server code and controlled database operator access.
+
+Site Identity images are public branding. Administrators upload a primary logo, dark-background alternative, favicon, app icon and sharing image. For this small platform-wide collection, PostgreSQL stores normalized PNG bytes encoded as base64. Database backup and restore therefore include both the identity history and its assets. The server checks the claimed and decoded type, file size, pixel count, dimensions and icon shape, decodes one raster frame, strips metadata and caps the output size. It inserts the normalized image and audited revision in one transaction. Other uploads, including private workspace documents, use a separate security boundary.
+
+The public image route accepts only a SHA-256 digest. Replacing an image changes its URL, so browsers can cache each image indefinitely. Removing an image clears its assignment and restores the corresponding fallback. Earlier public images remain retrievable for revision history and previously shared links. Upload only imagery intended for public distribution. Page and sharing metadata use the configured public origin in BETTER_AUTH_URL.

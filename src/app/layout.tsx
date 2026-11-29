@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { publicIdentity } from "@/lib/platform-identity";
+import { imagePath } from "@/lib/identity-images";
 import localFont from "next/font/local";
 import "./globals.css";
 
@@ -16,8 +17,22 @@ const geistMono = localFont({
 });
 
 export async function generateMetadata(): Promise<Metadata> {
-  const {name,title,description} = await publicIdentity();
-  return { title, description, applicationName: name, openGraph: {siteName:name,title,description}, twitter: {title,description} };
+  const {name, title, description, social_title, social_description, images} = await publicIdentity();
+  const share = {
+    title: social_title || title,
+    description: social_description || description,
+    images: images.sharing ? [imagePath(images.sharing)] : undefined,
+  };
+  return {
+    metadataBase: new URL(process.env.BETTER_AUTH_URL!),
+    title, description, applicationName: name,
+    icons: {
+      icon: images.favicon ? imagePath(images.favicon) : "/favicon.ico",
+      apple: images.app ? imagePath(images.app) : undefined,
+    },
+    openGraph: {siteName: name, ...share},
+    twitter: {card: images.sharing ? "summary_large_image" : "summary", ...share},
+  };
 }
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
