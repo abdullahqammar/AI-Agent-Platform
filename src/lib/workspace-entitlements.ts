@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const workspaceFeature = z.enum(["local-inference"]);
+export const workspaceFeature = z.enum(["local-inference", "whatsapp-automation"]);
 export type WorkspaceFeature = z.infer<typeof workspaceFeature>;
 
 const planKey = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);

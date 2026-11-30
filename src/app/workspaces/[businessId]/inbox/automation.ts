@@ -1,0 +1,58 @@
+"use server";
+
+import { sql } from "drizzle-orm";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { configuredRoutes } from "@/lib/whatsapp/delivery";
+import { whatsappAutomationEnabled } from "@/lib/whatsapp/automation";
+import { asAssistantManager } from "../assistant/store";
+
+export async function changeWhatsAppMode(business: string, agent: string, thread: string, form: FormData) {
+  z.uuid().parse(agent);
+  z.uuid().parse(thread);
+  const mode = z.enum(["takeover", "resume"]).parse(form.get("mode"));
+  const result = await asAssistantManager(business, async ({ tx, membershipId }) => {
+    const [current] = await tx.execute(sql`select c.needs_human,ch.external_account_id
+      from conversations c join channel_connections ch on ch.business_id=c.business_id and ch.id=c.channel_id
+      where c.business_id=${business} and c.id=${thread} and c.agent_id=${agent}
+        and c.closed_at is null and ch.provider='whatsapp' for update of c`);
+    if (!current) return "changed";
+    if (mode === "resume") {
+      const route = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES)
+        .find(item => item.businessId === business && item.agentId === agent && item.phoneNumberId === current.external_account_id);
+      if (!route || !whatsappAutomationEnabled(route)) return "disabled";
+      const [eligible] = await tx.execute(sql`select 1 from conversation_assignments a
+        join conversations c on c.business_id=a.business_id and c.id=a.conversation_id
+        join agents employee on employee.business_id=c.business_id and employee.id=c.agent_id
+        where a.business_id=${business} and a.conversation_id=${thread}
+          and a.membership_id=${membershipId} and a.ended_at is null
+          and employee.active and employee.published_version=c.agent_version`);
+      if (!eligible) return "changed";
+      const [pending] = await tx.execute(sql`select 1 from whatsapp_outbox o join messages m
+        on m.business_id=o.business_id and m.id=o.message_id
+        where o.business_id=${business} and m.conversation_id=${thread}
+          and o.state in ('queued','uncertain') limit 1`);
+      if (pending) return "pending";
+      await tx.execute(sql`update conversation_assignments set ended_at=clock_timestamp()
+        where business_id=${business} and conversation_id=${thread} and ended_at is null`);
+      await tx.execute(sql`update conversations set needs_human=false where id=${thread}`);
+    } else {
+      if (current.needs_human) return "changed";
+      await tx.execute(sql`update conversations set needs_human=true where id=${thread}`);
+      await tx.execute(sql`update whatsapp_outbox o set state='blocked' from messages m
+        where m.business_id=o.business_id and m.id=o.message_id and m.conversation_id=${thread}
+          and o.business_id=${business} and o.source_message_id is not null and o.state='queued'`);
+      await tx.execute(sql`insert into conversation_assignments(business_id,conversation_id,membership_id)
+        values(${business},${thread},${membershipId})
+        on conflict (business_id,conversation_id) where ended_at is null do nothing`);
+    }
+    await tx.execute(sql`insert into audit_events(business_id,membership_id,action,target_id)
+      values(${business},${membershipId},${"whatsapp.automation." + mode},${thread})`);
+    return mode;
+  }).catch((error: unknown) => {
+    const retryable = z.object({ code: z.enum(["40001", "40P01"]) });
+    if (retryable.safeParse(error).success || retryable.safeParse(error instanceof Error && error.cause).success) return "changed";
+    throw error;
+  });
+  redirect(`/workspaces/${business}/assistant?agent=${agent}&thread=${thread}&automation=${result}`);
+}

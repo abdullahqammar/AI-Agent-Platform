@@ -2,6 +2,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import type { createConnection } from "./connection.ts";
 import { agentChannels, agentConfigurations, agents, channelConnections, conversations, customerIdentities, customers, messages, whatsappInboundEvents } from "./schema.ts";
+import { whatsappAutomationEnabled } from "../lib/whatsapp/automation.ts";
 import type { decodeDelivery, WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
 
 type Event = NonNullable<ReturnType<typeof decodeDelivery>>[number];
@@ -55,9 +56,9 @@ export async function storeWhatsAppDelivery(
         .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.channelId, scope.channelId),
           eq(conversations.customerId, customerId), eq(conversations.agentId, agent.id),
           isNull(conversations.closedAt)))
-        .orderBy(desc(conversations.createdAt), desc(conversations.id)).limit(1);
+        .orderBy(desc(conversations.createdAt), desc(conversations.id)).limit(1).for("update");
       const [thread] = open ? [open] : await tx.insert(conversations).values({
-        ...scope, customerId, agentId: agent.id, agentVersion: agent.version, needsHuman: true,
+        ...scope, customerId, agentId: agent.id, agentVersion: agent.version, needsHuman: !whatsappAutomationEnabled(route),
       }).returning({ id: conversations.id });
       await tx.insert(messages).values({
         ...scope, conversationId: thread.id, externalMessageId: event.id, direction: "inbound",

@@ -1,4 +1,5 @@
 import type { createConnection } from "./connection.ts";
+import { whatsappAutomationEnabled } from "../lib/whatsapp/automation.ts";
 import type { WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
 import { sendWhatsAppText, type WhatsAppSendResult } from "../lib/whatsapp/send.ts";
 
@@ -16,7 +17,12 @@ export async function dispatchWhatsAppReply(
     await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
     const [row] = await tx`
       select m.id, m.body, ch.credential_ref, ci.external_customer_id as recipient,
-        (c.needs_human and c.closed_at is null and staff.active and staff_role.name in ('Owner','Assistant manager') and assistant.active and assignment.id is not null
+        (c.closed_at is null and assistant.active and (
+          (o.source_message_id is null and c.needs_human and staff.active and staff_role.name in ('Owner','Assistant manager') and assignment.id is not null)
+          or (o.source_message_id is not null and m.staff_membership_id is null and ${whatsappAutomationEnabled(route)}
+            and not c.needs_human and assistant.published_version=c.agent_version and m.access_generation=assistant.access_generation
+            and not exists (select 1 from conversation_assignments a where a.business_id=c.business_id
+              and a.conversation_id=c.id and a.ended_at is null)))
           and exists (select 1 from messages recent where recent.business_id=m.business_id
             and recent.conversation_id=c.id and recent.direction='inbound'
             and recent.occurred_at between now()-interval '24 hours' and now())) as eligible
@@ -25,14 +31,18 @@ export async function dispatchWhatsAppReply(
       join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
       join channel_connections ch on ch.business_id=m.business_id and ch.id=m.channel_id
       join customer_identities ci on ci.business_id=c.business_id and ci.channel_id=c.channel_id and ci.customer_id=c.customer_id
-      join business_memberships staff on staff.business_id=m.business_id and staff.id=m.staff_membership_id
-      join roles staff_role on staff_role.business_id=staff.business_id and staff_role.id=staff.role_id
+      left join business_memberships staff on staff.business_id=m.business_id and staff.id=m.staff_membership_id
+      left join roles staff_role on staff_role.business_id=staff.business_id and staff_role.id=staff.role_id
       join agents assistant on assistant.business_id=c.business_id and assistant.id=c.agent_id
       left join conversation_assignments assignment on assignment.business_id=c.business_id
         and assignment.conversation_id=c.id and assignment.membership_id=staff.id and assignment.ended_at is null
       where o.business_id=${route.businessId} and o.message_id=${messageId} and o.state='queued'
         and ch.provider='whatsapp' and ch.external_account_id=${route.phoneNumberId}
         and c.agent_id=${route.agentId ?? null} and m.direction='outbound'
+        and (m.staff_membership_id is null or not exists (select 1 from whatsapp_outbox other
+          join messages prior on prior.business_id=other.business_id and prior.id=other.message_id
+          where other.business_id=c.business_id and prior.conversation_id=c.id
+            and other.source_message_id is not null and other.state='uncertain'))
       for update of o,c`;
     if (!row) return;
     const ready = row.eligible && row.credential_ref && row.body;

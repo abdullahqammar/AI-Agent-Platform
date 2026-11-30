@@ -5,6 +5,8 @@ import { eq } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { createConnection } from "../src/db/connection.ts";
 import * as schema from "../src/db/schema.ts";
+import { prepareWhatsAppReply } from "../src/db/whatsapp-automation.ts";
+import { businessTemplate } from "../src/lib/assistant/config.ts";
 import { storeWhatsAppReceipts } from "../src/db/whatsapp-receipts.ts";
 import { dispatchWhatsAppReply } from "../src/db/whatsapp-outbound.ts";
 import { storeWhatsAppDelivery } from "../src/db/whatsapp-inbound.ts";
@@ -249,6 +251,87 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
       });
     });
 
+    await t.test("opt-in Customer AI confines context and queues a single reply per source", async () => {
+      const phone = String(randomInt(100000000, 999999999));
+      const route = { businessId: a, accountId: "12345", phoneNumberId: phone, agentId: ownAgent, automaticReplies: true };
+      const event = { ...route, id: "wamid.automation", sender: "1234567890", body: "What are your hours?", occurredAt: new Date() };
+      const controls = {
+        AGENTFLOW_WHATSAPP_AI_TURNS_PER_HOUR: "1",
+        AGENTFLOW_RELEASED_FEATURES: "whatsapp-automation",
+        AGENTFLOW_WORKSPACE_ENTITLEMENTS: `${a}:whatsapp-automation`,
+        AGENTFLOW_WORKSPACE_FEATURE_PREFERENCES: `${a}:whatsapp-automation`,
+      };
+      const previous = Object.entries(controls).map(([key]) => [key, process.env[key]] as const);
+      Object.assign(process.env, controls);
+      try {
+        await withTenant(request, permission, async ({ tx }) => {
+          const [channel] = await tx.insert(schema.channelConnections).values({
+            businessId: a, provider: "whatsapp", externalAccountId: phone,
+          }).returning({ id: schema.channelConnections.id });
+          await tx.insert(schema.agentChannels).values({ businessId: a, agentId: ownAgent, channelId: channel.id });
+          await tx.update(schema.agentConfigurations).set({ settings: {
+            ...businessTemplate, knowledge: [{ title: "Hours", text: "Open on Mondays." }],
+          } }).where(eq(schema.agentConfigurations.agentId, ownAgent));
+        });
+        await storeWhatsAppDelivery(client, [event], [route]);
+        const source = await withTenant(request, permission, async ({ tx }) => {
+          const [message] = await tx.select().from(schema.messages).where(eq(schema.messages.externalMessageId, event.id));
+          return message;
+        });
+        let requests = 0;
+        const model = { key: "synthetic", send: (async (_, init) => {
+          requests++;
+          const payload = JSON.parse(String(init?.body));
+          const context = JSON.parse(payload.messages.at(-1).content);
+          assert.equal(context.customerMessage, event.body);
+          assert.deepEqual(context.priorConversation, []);
+          assert.equal(context.assignedKnowledge[0].text, "Open on Mondays.");
+          return Response.json({
+            choices: [{ message: { content: JSON.stringify({ answer: "Open on Mondays.", handoff: false }) } }],
+            usage: { prompt_tokens: 20, completion_tokens: 5 },
+          });
+        }) as typeof fetch };
+        assert.equal(await prepareWhatsAppReply(client, { ...route, automaticReplies: false }, source.id, model), undefined);
+        assert.equal(await prepareWhatsAppReply(client, { ...route, businessId: b }, source.id, model), undefined);
+        const results = await Promise.all([prepareWhatsAppReply(client, route, source.id, model),
+          prepareWhatsAppReply(client, route, source.id, model)]);
+        assert.equal(results.filter(result => result?.state === "queued").length, 1);
+        assert.equal(requests, 1);
+        await withTenant(request, permission, async ({ tx }) => {
+          const [item] = await tx.select().from(schema.whatsappOutbox).where(eq(schema.whatsappOutbox.sourceMessageId, source.id));
+          assert.equal(item.state, "queued");
+          const [reply] = await tx.select().from(schema.messages).where(eq(schema.messages.id, item.messageId));
+          assert.deepEqual(reply.usage, { model: "gpt-4.1-mini", inputTokens: 20, outputTokens: 5 });
+        });
+        const secondEvent = { ...event, id: "wamid.automation-limit", sender: "1234567891" };
+        await storeWhatsAppDelivery(client, [secondEvent], [route]);
+        const secondSource = await withTenant(request, permission, async ({ tx }) => {
+          const [message] = await tx.select().from(schema.messages).where(eq(schema.messages.externalMessageId, secondEvent.id));
+          return message;
+        });
+        assert.deepEqual(await prepareWhatsAppReply(client, route, secondSource.id, model), { state: "handoff" });
+        assert.equal(requests, 1);
+        const queued = results.find(result => result?.state === "queued");
+        assert.ok(queued?.state === "queued");
+        await withTenant(request, permission, async ({ tx }) => {
+          await tx.update(schema.channelConnections).set({ credentialRef: `agentflow/channels/${a}/${source.channelId}` })
+            .where(eq(schema.channelConnections.id, source.channelId));
+        });
+        const send = (async (_, options) => {
+          assert.equal(JSON.parse(String(options?.body)).text.body, "Open on Mondays.");
+          return Response.json({ messages: [{ id: "wamid.automation-receipt" }] });
+        }) as typeof fetch;
+        assert.equal(await dispatchWhatsAppReply(client, route, queued.messageId, {
+          graphVersion: "v23.0", resolveCredential: async () => "synthetic-token", send,
+        }), "accepted");
+      } finally {
+        for (const [key, value] of previous) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+    });
+
     await t.test("timezone validation rejects abbreviations", async () => {
       await assert.rejects(withTenant(request, permission, async ({ tx }) => {
         await tx.insert(schema.locations).values({ businessId: a, name: "Test location", timezone: "PST" });
@@ -259,6 +342,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
       if (seeded) await client.begin(async (tx) => {
         for (const business of businesses) {
           await tx`SELECT set_config('agentflow.business_id', ${business}, true)`;
+          await tx`DELETE FROM audit_events WHERE business_id = ${business}`;
           await tx`DELETE FROM whatsapp_inbound_events WHERE business_id = ${business}`;
           await tx`DELETE FROM whatsapp_outbox WHERE business_id = ${business}`;
           await tx`DELETE FROM message_delivery_events WHERE business_id = ${business}`;

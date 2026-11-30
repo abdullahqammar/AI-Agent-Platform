@@ -1,0 +1,3 @@
+ALTER TABLE "whatsapp_outbox" ADD COLUMN "source_message_id" uuid;--> statement-breakpoint
+ALTER TABLE "whatsapp_outbox" ADD CONSTRAINT "whatsapp_outbox_source_tenant_fk" FOREIGN KEY ("business_id","source_message_id") REFERENCES "public"."messages"("business_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "whatsapp_outbox" ADD CONSTRAINT "whatsapp_outbox_source_unique" UNIQUE("business_id","source_message_id");

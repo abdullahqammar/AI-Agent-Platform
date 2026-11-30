@@ -1,0 +1,13 @@
+import { featureAvailable } from "../feature-availability.ts";
+import type { WhatsAppRoute } from "./delivery.ts";
+
+export function whatsappAutomationLimit(): number {
+  const value = process.env.AGENTFLOW_WHATSAPP_AI_TURNS_PER_HOUR;
+  if (!value || !/^[1-9][0-9]{0,3}$/.test(value)) return 0;
+  const limit = Number(value);
+  return limit <= 1000 ? limit : 0;
+}
+
+export function whatsappAutomationEnabled(route: WhatsAppRoute): boolean {
+  return route.automaticReplies === true && whatsappAutomationLimit() > 0 && featureAvailable("whatsapp-automation", route.businessId);
+}

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { latestFacts } from "../knowledge/library";
+import { changeWhatsAppMode } from "../inbox/automation";
 import { respond } from "../inbox/respond";
 import Link from "next/link";
 import { Fragment, Suspense } from "react";
@@ -76,6 +77,7 @@ async function Studio({ params, searchParams }: Props) {
     shared && data.facts.some(fact => fact.key === shared.key && fact.cutoff >= shared.revision));
   const formAction = act.bind(null, businessId);
   const staffAction = data.assignment && agent && thread ? respond.bind(null, businessId, agent, thread, String(data.assignment.id), randomUUID()) : undefined;
+  const automationAction = agent && thread ? changeWhatsAppMode.bind(null, businessId, agent, thread) : undefined;
   const fields = (
     <>
       {agent && <input type="hidden" name="agent" value={agent} />}
@@ -175,8 +177,13 @@ async function Studio({ params, searchParams }: Props) {
             </p>
           )}
           {query.staffNotice && <p role="alert">{query.staffNotice === "empty" ? "Enter a reply of up to 3,000 characters." : query.staffNotice === "pending" ? "Wait for queued replies or reconcile uncertain delivery before closing this conversation." : query.staffNotice === "window" ? "A recent customer message is required to queue a WhatsApp reply." : "The assignment changed. Check the queue before replying."}</p>}
+          {query.automation === "pending" && <p role="alert">Resolve pending delivery before resuming automation.</p>}
+          {query.automation === "disabled" && <p role="alert">Automatic replies are disabled for this channel.</p>}
+          {query.automation === "changed" && <p role="alert">The conversation changed. Check the current assignment.</p>}
           {data.selected?.closed_at ? <p>Resolved by staff</p> : data.selected?.provider === "whatsapp" ? (
-            staffAction ? <>
+            !data.selected.needs_human ? (
+              <form action={automationAction}><button name="mode" value="takeover">Take over conversation</button></form>
+            ) : staffAction ? <>
               <form action={staffAction}>
                 <label>WhatsApp reply<textarea name="body" required maxLength={3000} /></label>
                 <button name="action" value="reply">Queue WhatsApp reply</button>
@@ -184,6 +191,7 @@ async function Studio({ params, searchParams }: Props) {
               <form action={staffAction}>
                 <button name="action" value="resolve">Resolve and close conversation</button>
               </form>
+              <form action={automationAction}><button name="mode" value="resume">Resume automatic replies</button></form>
             </> : <Link href={`/workspaces/${businessId}/inbox`}>Manage assignment</Link>
           ) : data.selected?.needs_human ? (
             <>
