@@ -13,7 +13,7 @@ import { createConnection } from "../src/db/connection.ts";
 import * as schema from "../src/db/schema.ts";
 import { registerManagedWhatsAppChannel } from "../src/db/managed-whatsapp-channel.ts";
 import { setManagedWhatsAppSuspension } from "../src/db/managed-whatsapp-service.ts";
-import { runWhatsAppCycle } from "../src/db/whatsapp-worker.ts";
+import { checkWhatsAppWorkerRoutes, runWhatsAppCycle } from "../src/db/whatsapp-worker.ts";
 import { prepareWhatsAppReply } from "../src/db/whatsapp-automation.ts";
 import { businessTemplate } from "../src/lib/assistant/config.ts";
 import { storeWhatsAppReceipts } from "../src/db/whatsapp-receipts.ts";
@@ -287,6 +287,9 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
             ...businessTemplate, knowledge: [{ title: "Hours", text: "Open on Mondays." }],
           } }).where(eq(schema.agentConfigurations.agentId, ownAgent));
         });
+        assert.deepEqual(await checkWhatsAppWorkerRoutes(client, [
+          route, { ...route, businessId: b }, { ...route, phoneNumberId: "99999" },
+        ]), { ready: 1, unmatched: 2 });
         await storeWhatsAppDelivery(client, [event], [route]);
         const source = await withTenant(request, permission, async ({ tx }) => {
           const [message] = await tx.select().from(schema.messages).where(eq(schema.messages.externalMessageId, event.id));

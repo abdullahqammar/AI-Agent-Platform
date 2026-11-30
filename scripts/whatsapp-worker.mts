@@ -3,7 +3,7 @@ import { readPlatformOpenAIKey } from "../src/db/platform-ai-credentials.ts";
 import { purgeExpiredCustomerPreferences } from "../src/db/customer-preference-retention.ts";
 import { preferenceRetentionDays } from "../src/lib/whatsapp/preferences.ts";
 import { createConnection } from "../src/db/connection.ts";
-import { runWhatsAppCycle } from "../src/db/whatsapp-worker.ts";
+import { checkWhatsAppWorkerRoutes, runWhatsAppCycle } from "../src/db/whatsapp-worker.ts";
 import { configuredRoutes } from "../src/lib/whatsapp/delivery.ts";
 import { resolveWhatsAppCredential } from "../src/lib/whatsapp/credentials.ts";
 
@@ -12,10 +12,25 @@ const graphVersion = process.env.AGENTFLOW_WHATSAPP_GRAPH_VERSION;
 const allowSend = process.env.AGENTFLOW_WHATSAPP_WORKER_SEND === "true";
 const allowModel = process.env.AGENTFLOW_WHATSAPP_WORKER_GENERATE === "true";
 
-if (process.argv.length !== 3 || process.argv[2] !== "--run" || !routes.length ||
+const mode = process.argv[2];
+if (process.argv.length !== 3 || (mode !== "--run" && mode !== "--check") || !routes.length ||
     (allowSend && (!graphVersion || !/^v\d{1,3}\.\d{1,2}$/.test(graphVersion)))) {
-  console.error("Provide --run and authorized route configuration. Enabled provider operations require their server bindings.");
+  console.error("Provide --run or --check and authorized route configuration. Sending requires a valid Graph API version.");
   process.exitCode = 1;
+} else if (mode === "--check") {
+  try {
+    const client = createConnection();
+    try {
+      const result = await checkWhatsAppWorkerRoutes(client, routes);
+      console.log("WhatsApp worker route check.", result);
+      if (result.unmatched) process.exitCode = 1;
+    } finally {
+      await client.end();
+    }
+  } catch {
+    console.error("WhatsApp worker could not check routes against the database.");
+    process.exitCode = 1;
+  }
 } else {
   const client = createConnection();
   const shutdown = new AbortController();

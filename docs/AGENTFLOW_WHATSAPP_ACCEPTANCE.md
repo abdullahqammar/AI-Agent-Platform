@@ -6,6 +6,8 @@ Use a disposable AgentFlow PostgreSQL database and apply migrations with the exi
 
 Run the worker with both provider operation flags absent or set to false to exercise startup, polling and SIGTERM handling without contacting providers. Use an explicitly configured synthetic workspace route. The process logs aggregate progress, polling errors, a successful polling heartbeat at startup and at most once per minute during healthy polling, and graceful shutdown. The first successful cycle after an error emits a fresh heartbeat. Use a supervisor to restart the process after host or worker failure. Alert on missing successful polling with a threshold that accounts for cycle duration. These logs measure polling health. Verify delivery and provider availability separately.
 
+With a local database and synthetic route settings loaded, run `node scripts/whatsapp-worker.mts --check` before starting the worker. It compares configured assistant routes with tenant-scoped WhatsApp channel assignments and active published assistants. Unmatched routes exit nonzero. The check reports aggregate counts and performs no job claims, credential checks or provider requests. Paused routes may match their assignments.
+
 Use `GET /api/health/ready` for application readiness. It checks the restricted runtime role, expected migration entries and forced row-level security on the WhatsApp AI attempt and outbound queue tables. Expect HTTP 200 with a migrated database and HTTP 503 during an outage or when the database fails these checks. The response is uncached and reports only readiness status. Set the supervisor probe timeout to allow for database connection failure. Check the worker and provider separately.
 
 ## Database restore exercise

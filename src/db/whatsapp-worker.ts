@@ -88,3 +88,23 @@ export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], 
   }
   return stats;
 }
+
+export async function checkWhatsAppWorkerRoutes(client: Client, routes: WhatsAppRoute[]) {
+  return client.begin("read only", async tx => {
+    let ready = 0;
+    for (const route of routes) {
+      if (!route.agentId) continue;
+      await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
+      const [match] = await tx`
+        select 1 from channel_connections ch
+        join agent_channels ac on ac.business_id=ch.business_id and ac.channel_id=ch.id
+        join agents a on a.business_id=ac.business_id and a.id=ac.agent_id
+        join agent_configurations cfg on cfg.business_id=a.business_id and cfg.agent_id=a.id and cfg.version=a.published_version
+        where ch.business_id=${route.businessId} and ch.provider='whatsapp'
+          and ch.external_account_id=${route.phoneNumberId} and a.id=${route.agentId} and a.active
+        limit 1`;
+      if (match) ready++;
+    }
+    return { ready, unmatched: routes.length - ready };
+  });
+}
