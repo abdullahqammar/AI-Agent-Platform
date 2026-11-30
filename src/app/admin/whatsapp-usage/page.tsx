@@ -31,14 +31,15 @@ async function Usage() {
       if (summary.uncertain_attempts > 0) unresolved.push({ workspaceId, name: workspace.name, ...summary });
       const usage = await tx<{
         business: string; assistant_id: string; assistant: string; model: string; price_version: string | null; attempts: number;
-        input_tokens: string; output_tokens: string; estimated: string; held: string; unpriced: number;
+        input_tokens: string; output_tokens: string; estimated: string; held: string; unpriced: number; over_reservation: boolean;
       }[]>`
         select b.name as business,a.id as assistant_id,a.name as assistant,t.model,t.price_version,count(*)::int as attempts,
           coalesce(sum(t.input_tokens),0)::text as input_tokens,
           coalesce(sum(t.output_tokens),0)::text as output_tokens,
           coalesce(sum(t.estimated_cost_micros),0)::text as estimated,
           coalesce(sum(t.reserved_cost_micros) filter(where t.estimated_cost_micros is null),0)::text as held,
-          count(*) filter(where t.reserved_cost_micros is null)::int as unpriced
+          count(*) filter(where t.reserved_cost_micros is null)::int as unpriced,
+          coalesce(bool_or(t.estimated_cost_micros > t.reserved_cost_micros),false) as over_reservation
         from whatsapp_ai_attempts t join businesses b on b.id=t.business_id
         join agents a on a.business_id=t.business_id and a.id=t.agent_id
         where t.business_id=${workspaceId} and t.created_at >= date_trunc('day', now() at time zone 'UTC') at time zone 'UTC'
@@ -47,6 +48,7 @@ async function Usage() {
         workspaceId,
         name: workspace.name,
         limit: whatsappDailyBudget(workspaceId),
+        overReservation: usage.some(row => row.over_reservation),
         recorded: usage.reduce((total, row) => total + BigInt(row.estimated) + BigInt(row.held), BigInt(0)),
       });
       groups.push(...usage.map(row => ({ ...row, key: `${workspaceId}-${row.assistant_id}-${row.model}-${row.price_version}` })));
@@ -68,6 +70,8 @@ async function Usage() {
         {report.budgets.map(row => <li key={row.workspaceId}>
           <strong>{row.name}</strong>
           <p>{usd(row.recorded)} recorded · {row.limit === undefined ? "No valid budget configured" : `${usd(row.limit)} daily limit`}</p>
+          {row.limit !== undefined && row.recorded >= BigInt(row.limit) && <p>Daily budget reached.</p>}
+          {row.overReservation && <p>An attempt exceeded its reservation. New AI generation is blocked for the rest of the UTC day.</p>}
         </li>)}
       </ul>}
     </section>
