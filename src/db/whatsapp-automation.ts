@@ -1,6 +1,7 @@
 import { lockWhatsAppService } from "./managed-whatsapp-service.ts";
 import type { createConnection } from "./connection.ts";
 import { assistantConfig, modelCatalog } from "../lib/assistant/config.ts";
+import { languageLabel, preferredLanguage } from "../lib/whatsapp/preferences.ts";
 import { enforceManagedModel } from "../lib/assistant/managed-model.ts";
 import { generateAnswer, maxAssistantOutputTokens } from "../lib/assistant/provider.ts";
 import { whatsappAutomationEnabled, whatsappAutomationLimit } from "../lib/whatsapp/automation.ts";
@@ -23,7 +24,7 @@ export async function prepareWhatsAppReply(
     if (!service || service.suspended) return;
     await tx`select pg_advisory_xact_lock(hashtextextended(${"whatsapp-automation:" + route.businessId}, 0))`;
     const [source] = await tx`
-      select c.id as thread,c.channel_id,m.body,m.occurred_at,c.automation_epoch,a.access_generation,cfg.settings
+      select c.id as thread,c.channel_id,c.customer_id,m.body,m.occurred_at,c.automation_epoch,a.access_generation,cfg.settings
       from messages m
       join businesses b on b.id=m.business_id
       join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
@@ -67,6 +68,10 @@ export async function prepareWhatsAppReply(
     };
     if (!config.success || modelCatalog[config.data.model].provider !== "openai" ||
         typeof source.body !== "string" || source.body.length > 3000) return handoff();
+    const [savedPreference] = await tx`select language from whatsapp_customer_preferences
+      where business_id=${route.businessId} and customer_id=${source.customer_id} and channel_id=${source.channel_id}
+        and agent_id=${agentId} and expires_at>now()`;
+    const language = preferredLanguage.safeParse(savedPreference?.language);
     const history = await tx<{ direction: string; body: string }[]>`
       select m.direction,m.body from messages m left join whatsapp_outbox o
         on o.business_id=m.business_id and o.message_id=m.id
@@ -92,7 +97,7 @@ export async function prepareWhatsAppReply(
         price_version,input_rate_micros_per_million,output_rate_micros_per_million,reserved_cost_micros)
       values(${route.businessId},${inboundId},${agentId},${config.data.model},'running',clock_timestamp()+interval '60 seconds',
         ${pricing.price.version},${pricing.price.inputRate},${pricing.price.outputRate},${reserve})`;
-    return { state: "claimed" as const, serviceEpoch: service.epoch, source, config: config.data, history: [...history].reverse(), price: pricing.price };
+    return { state: "claimed" as const, serviceEpoch: service.epoch, source, config: config.data, history: [...history].reverse(), language: language.success ? languageLabel[language.data] : undefined, price: pricing.price };
   });
   if (!claim || claim.state !== "claimed") return claim;
 
@@ -105,7 +110,7 @@ export async function prepareWhatsAppReply(
     contacted = true;
     return model.send(url, init);
   };
-  const reply = await generateAnswer(config, history, String(source.body), boundedSend, key).catch(() => null);
+  const reply = await generateAnswer(config, history, String(source.body), boundedSend, key, [], claim.language).catch(() => null);
   const estimated = reply
     ? costMicros({ input: reply.usage.inputTokens, output: reply.usage.outputTokens }, claim.price)
     : contacted ? null : 0;

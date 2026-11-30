@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { latestFacts } from "../knowledge/library";
 import { changeWhatsAppMode } from "../inbox/automation";
+import { reviewWhatsAppPreference } from "../inbox/preferences";
+import { languageLabel, preferredLanguage } from "@/lib/whatsapp/preferences";
 import { respond } from "../inbox/respond";
 import Link from "next/link";
 import { Fragment, Suspense } from "react";
@@ -59,8 +61,13 @@ async function Studio({ params, searchParams }: Props) {
       : [];
     const [assignment] = selected?.needs_human ? await tx.execute(sql`select id from conversation_assignments
       where business_id=${businessId} and conversation_id=${thread} and membership_id=${membershipId} and ended_at is null`) : [];
+    const [preference] = selected?.provider === "whatsapp" ? await tx.execute<{ language: string; expired: boolean }>(sql`
+      select p.language,p.expires_at<=now() as expired from whatsapp_customer_preferences p
+      join conversations c on c.business_id=p.business_id and c.customer_id=p.customer_id
+        and c.channel_id=p.channel_id and c.agent_id=p.agent_id
+      where c.business_id=${businessId} and c.id=${thread}`) : [];
     const facts = await latestFacts(tx, businessId);
-    return { agents, versions, threads, selected, messages, assignment, facts, managed: await usesManagedModel(tx, businessId) };
+    return { agents, versions, threads, selected, messages, assignment, facts, preference, managed: await usesManagedModel(tx, businessId) };
   }).catch((error) => {
     if (error instanceof TenantAccessDenied) notFound();
     throw error;
@@ -79,6 +86,7 @@ async function Studio({ params, searchParams }: Props) {
   const formAction = act.bind(null, businessId);
   const staffAction = data.assignment && agent && thread ? respond.bind(null, businessId, agent, thread, String(data.assignment.id), randomUUID()) : undefined;
   const automationAction = agent && thread ? changeWhatsAppMode.bind(null, businessId, agent, thread) : undefined;
+  const preferenceAction = agent && thread ? reviewWhatsAppPreference.bind(null, businessId, agent, thread) : undefined;
   const fields = (
     <>
       {agent && <input type="hidden" name="agent" value={agent} />}
@@ -111,6 +119,22 @@ async function Studio({ params, searchParams }: Props) {
       {thread && (
         <section className="chat-panel">
           <h2>Conversation with {String(data.selected?.name)}</h2>
+          {data.selected?.provider === "whatsapp" && <details>
+            <summary>Customer preference</summary>
+            <p>Save the customer’s confirmed reply language for this assistant for 30 days.</p>
+            {query.preference === "save" && <p role="status">Preference saved.</p>}
+            {query.preference === "remove" && <p role="status">Preference removed.</p>}
+            {data.preference?.expired && <p>This preference has expired.</p>}
+            <form action={preferenceAction}>
+              <label>Preferred reply language
+                <select name="language" defaultValue={data.preference?.language ?? "en"}>
+                  {preferredLanguage.options.map(code => <option key={code} value={code}>{languageLabel[code]}</option>)}
+                </select>
+              </label>
+              <button name="action" value="save">Save preference</button>
+              {data.preference && <button name="action" value="remove">Remove preference</button>}
+            </form>
+          </details>}
           {data.messages.map(m => {
             const isTestReply = data.selected?.test_mode === true && m.direction === "outbound" && !m.staff_membership_id;
             const usage = isTestReply ? measuredUsage.safeParse(m.usage).data : undefined;

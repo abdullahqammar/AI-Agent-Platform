@@ -184,3 +184,8 @@ Revocation persists a tombstone, preventing deployment-token fallback, and block
 
 
 Managed channel registration requires the customer draft to match the trusted route account and phone number, an active published assistant in that workspace, and an authenticated platform admin. Registration inserts or reuses a tenant-owned channel and its assistant assignment in one transaction. A duplicate request does not duplicate the workspace or platform audit. Provider ownership still requires external verification before activation.
+
+
+## Staff-reviewed WhatsApp preferences
+
+Owners and assistant managers can explicitly record a confirmed reply language from a WhatsApp thread. The record binds workspace, customer, channel, assistant and reviewing membership. It expires after 30 days and can be removed by authorized staff. Customer messages and model output cannot create preferences or update verified business knowledge. Generation reads the current scoped preference as optional context subordinate to business instructions. Automated erasure after expiry, wider memory categories and controlled learning remain open.

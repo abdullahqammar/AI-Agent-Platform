@@ -280,6 +280,27 @@ export const conversations = pgTable("conversations", {
   }),
 ]).enableRLS();
 
+export const whatsappCustomerPreferences = pgTable("whatsapp_customer_preferences", {
+  id: id(),
+  businessId: businessId(),
+  createdAt: createdAt(),
+  customerId: uuid("customer_id").notNull(),
+  channelId: uuid("channel_id").notNull(),
+  agentId: uuid("agent_id").notNull(),
+  language: text("language").notNull(),
+  reviewedBy: uuid("reviewed_by").notNull(),
+  expiresAt: instant("expires_at").notNull(),
+}, (t) => [
+  unique("whatsapp_customer_preference_scope").on(t.businessId, t.customerId, t.channelId, t.agentId),
+  foreignKey({ name: "wa_preference_customer_tenant_fk", columns: [t.businessId, t.customerId],
+    foreignColumns: [customers.businessId, customers.id] }),
+  foreignKey({ name: "wa_preference_agent_channel_fk", columns: [t.businessId, t.agentId, t.channelId],
+    foreignColumns: [agentChannels.businessId, agentChannels.agentId, agentChannels.channelId] }),
+  foreignKey({ name: "wa_preference_reviewer_tenant_fk", columns: [t.businessId, t.reviewedBy],
+    foreignColumns: [memberships.businessId, memberships.id] }),
+  check("wa_preference_language", sql`${t.language} in ('en','ur','ar','es')`),
+]).enableRLS();
+
 export const messages = pgTable("messages", {
   accessGeneration: integer("access_generation").notNull().default(0),
   knowledgeIndexes: integer("knowledge_indexes").array(),

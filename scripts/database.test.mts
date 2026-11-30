@@ -287,6 +287,13 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           const [message] = await tx.select().from(schema.messages).where(eq(schema.messages.externalMessageId, event.id));
           return message;
         });
+        await withTenant(request, permission, async ({ tx, membershipId }) => {
+          const [thread] = await tx.select().from(schema.conversations).where(eq(schema.conversations.id, source.conversationId));
+          await tx.insert(schema.whatsappCustomerPreferences).values({
+            businessId: a, customerId: thread.customerId, channelId: thread.channelId, agentId: ownAgent,
+            language: "ur", reviewedBy: membershipId, expiresAt: new Date(Date.now() + 60000),
+          });
+        });
         let requests = 0;
         const model = { key: "synthetic", send: (async (_, init) => {
           requests++;
@@ -295,6 +302,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           assert.equal(context.customerMessage, event.body);
           assert.deepEqual(context.priorConversation, []);
           assert.equal(context.assignedKnowledge[0].text, "Open on Mondays.");
+          assert.equal(context.preferredReplyLanguage, requests === 1 ? "Urdu" : undefined);
           return Response.json({
             choices: [{ message: { content: JSON.stringify({ answer: "Open on Mondays.", handoff: false }) } }],
             usage: { prompt_tokens: 20, completion_tokens: 5 },
@@ -555,6 +563,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           await tx`DELETE FROM messages WHERE business_id = ${business}`;
           await tx`DELETE FROM conversations WHERE business_id = ${business}`;
           await tx`DELETE FROM customer_identities WHERE business_id = ${business}`;
+          await tx`DELETE FROM whatsapp_customer_preferences WHERE business_id = ${business}`;
           await tx`DELETE FROM agent_channels WHERE business_id = ${business}`;
           await tx`DELETE FROM agent_configurations WHERE business_id = ${business}`;
           await tx`DELETE FROM whatsapp_channel_credentials WHERE business_id = ${business}`;
