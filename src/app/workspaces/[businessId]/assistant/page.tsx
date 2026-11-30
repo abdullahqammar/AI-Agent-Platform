@@ -174,12 +174,17 @@ async function Studio({ params, searchParams }: Props) {
                 : "OpenAI could not return a reply. Check the server’s OpenAI API key and provider availability, or save a draft using local Ollama."}
             </p>
           )}
-          {query.staffNotice && <p role="alert">{query.staffNotice === "empty" ? "Enter a reply of up to 3,000 characters." : query.staffNotice === "window" ? "A recent customer message is required to queue a WhatsApp reply." : "The assignment changed. Check the queue before replying."}</p>}
+          {query.staffNotice && <p role="alert">{query.staffNotice === "empty" ? "Enter a reply of up to 3,000 characters." : query.staffNotice === "pending" ? "Wait for queued replies or reconcile uncertain delivery before closing this conversation." : query.staffNotice === "window" ? "A recent customer message is required to queue a WhatsApp reply." : "The assignment changed. Check the queue before replying."}</p>}
           {data.selected?.closed_at ? <p>Resolved by staff</p> : data.selected?.provider === "whatsapp" ? (
-            staffAction ? <form action={staffAction}>
-              <label>WhatsApp reply<textarea name="body" required maxLength={3000} /></label>
-              <button name="action" value="reply">Queue WhatsApp reply</button>
-            </form> : <Link href={`/workspaces/${businessId}/inbox`}>Manage assignment</Link>
+            staffAction ? <>
+              <form action={staffAction}>
+                <label>WhatsApp reply<textarea name="body" required maxLength={3000} /></label>
+                <button name="action" value="reply">Queue WhatsApp reply</button>
+              </form>
+              <form action={staffAction}>
+                <button name="action" value="resolve">Resolve and close conversation</button>
+              </form>
+            </> : <Link href={`/workspaces/${businessId}/inbox`}>Manage assignment</Link>
           ) : data.selected?.needs_human ? (
             <>
               <p>Awaiting staff follow-up</p>

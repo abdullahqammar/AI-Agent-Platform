@@ -20,8 +20,15 @@ export async function respond(business: string, agent: string, thread: string, a
       and ch.provider in ('in-app','whatsapp') and c.needs_human and c.closed_at is null
       and a.id=${assignment} and a.membership_id=${membershipId} and a.ended_at is null
       for update of c,a`);
-    if (!held || (action === "resolve" && held.provider === "whatsapp")) return false;
-    if (held.provider === "whatsapp") {
+    if (!held) return false;
+    if (held.provider === "whatsapp" && action === "resolve") {
+      const [pending] = await tx.execute(sql`select 1 from whatsapp_outbox o join messages m
+        on m.business_id=o.business_id and m.id=o.message_id
+        where o.business_id=${business} and m.conversation_id=${thread}
+          and o.state in ('queued','uncertain') limit 1`);
+      if (pending) return "pending" as const;
+    }
+    if (held.provider === "whatsapp" && action === "reply") {
       const [eligible] = await tx.execute(sql`select 1 from messages
         where business_id=${business} and conversation_id=${thread} and direction='inbound'
           and occurred_at between now()-interval '24 hours' and now() limit 1`);
@@ -50,5 +57,5 @@ export async function respond(business: string, agent: string, thread: string, a
     if (serialization.safeParse(error).success || serialization.safeParse(error instanceof Error && error.cause).success) return false;
     throw error;
   });
-  redirect(path + (accepted === "window" ? "&staffNotice=window" : accepted ? "" : "&staffNotice=changed"));
+  redirect(path + (accepted === "window" ? "&staffNotice=window" : accepted === "pending" ? "&staffNotice=pending" : accepted ? "" : "&staffNotice=changed"));
 }
