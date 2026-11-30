@@ -2,6 +2,7 @@ import type { createConnection } from "./connection.ts";
 import { prepareWhatsAppReply } from "./whatsapp-automation.ts";
 import { dispatchWhatsAppReply } from "./whatsapp-outbound.ts";
 import { whatsappAutomationEnabled } from "../lib/whatsapp/automation.ts";
+import { resolveWhatsAppCredential } from "../lib/whatsapp/credentials.ts";
 import type { WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
 
 type Client = ReturnType<typeof createConnection>;
@@ -94,22 +95,31 @@ export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], 
   return stats;
 }
 
-export async function checkWhatsAppWorkerRoutes(client: Client, routes: WhatsAppRoute[]) {
-  return client.begin("read only", async tx => {
-    let ready = 0;
+export async function checkWhatsAppWorkerRoutes(client: Client, routes: WhatsAppRoute[], checkCredentials = false) {
+  const matched = await client.begin("read only", async tx => {
+    const refs: (string | null)[] = [];
     for (const route of routes) {
       if (!route.agentId) continue;
       await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
-      const [match] = await tx`
-        select 1 from channel_connections ch
+      const [match] = await tx<{ credential_ref: string | null }[]>`
+        select ch.credential_ref from channel_connections ch
         join agent_channels ac on ac.business_id=ch.business_id and ac.channel_id=ch.id
         join agents a on a.business_id=ac.business_id and a.id=ac.agent_id
         join agent_configurations cfg on cfg.business_id=a.business_id and cfg.agent_id=a.id and cfg.version=a.published_version
         where ch.business_id=${route.businessId} and ch.provider='whatsapp'
           and ch.external_account_id=${route.phoneNumberId} and a.id=${route.agentId} and a.active
         limit 1`;
-      if (match) ready++;
+      if (match) refs.push(match.credential_ref);
     }
-    return { ready, unmatched: routes.length - ready };
+    return refs;
   });
+
+  let credentialsUnavailable = 0;
+  if (checkCredentials) {
+    for (const ref of matched) {
+      const token = ref ? await resolveWhatsAppCredential(client, ref).catch(() => undefined) : undefined;
+      if (!token) credentialsUnavailable++;
+    }
+  }
+  return { ready: matched.length, unmatched: routes.length - matched.length, credentialsUnavailable };
 }

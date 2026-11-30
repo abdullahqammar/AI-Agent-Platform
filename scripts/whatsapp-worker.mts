@@ -21,9 +21,9 @@ if (process.argv.length !== 3 || (mode !== "--run" && mode !== "--check") || !ro
   try {
     const client = createConnection();
     try {
-      const result = await checkWhatsAppWorkerRoutes(client, routes);
+      const result = await checkWhatsAppWorkerRoutes(client, routes, allowSend);
       console.log("WhatsApp worker route check.", result);
-      if (result.unmatched) process.exitCode = 1;
+      if (result.unmatched || result.credentialsUnavailable) process.exitCode = 1;
     } finally {
       await client.end();
     }

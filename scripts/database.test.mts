@@ -272,6 +272,8 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
       const event = { ...route, id: "wamid.automation", sender: "1234567890", body: "What are your hours?", occurredAt: new Date() };
       const controls = {
         AGENTFLOW_CUSTOMER_PREFERENCE_DAYS: "30",
+        AGENTFLOW_WHATSAPP_TOKEN_BINDINGS: "{}",
+        AGENTFLOW_WHATSAPP_TOKEN_PREFLIGHT_FIXTURE: "synthetic-preflight-token",
         AGENTFLOW_WHATSAPP_AI_TURNS_PER_HOUR: "1",
         AGENTFLOW_WHATSAPP_AI_DAILY_BUDGETS: JSON.stringify({ [a]: 1000 }),
         AGENTFLOW_WHATSAPP_AI_PRICES: JSON.stringify({
@@ -295,7 +297,8 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         });
         assert.deepEqual(await checkWhatsAppWorkerRoutes(client, [
           route, { ...route, businessId: b }, { ...route, phoneNumberId: "99999" },
-        ]), { ready: 1, unmatched: 2 });
+        ]), { ready: 1, unmatched: 2, credentialsUnavailable: 0 });
+        assert.equal((await checkWhatsAppWorkerRoutes(client, [route], true)).credentialsUnavailable, 1);
         const locked = Promise.withResolvers<void>();
         const release = Promise.withResolvers<void>();
         const lock = client.begin(async tx => {
@@ -371,6 +374,9 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           await tx.update(schema.channelConnections).set({ credentialRef: `agentflow/channels/${a}/${source.channelId}` })
             .where(eq(schema.channelConnections.id, source.channelId));
         });
+        const ref = whatsappCredentialRef(a, source.channelId);
+        process.env.AGENTFLOW_WHATSAPP_TOKEN_BINDINGS = JSON.stringify({ [ref]: "AGENTFLOW_WHATSAPP_TOKEN_PREFLIGHT_FIXTURE" });
+        assert.equal((await checkWhatsAppWorkerRoutes(client, [route], true)).credentialsUnavailable, 0);
         const send = (async (_, options) => {
           assert.equal(JSON.parse(String(options?.body)).text.body, "Open on Mondays.");
           return Response.json({ messages: [{ id: "wamid.automation-receipt" }] });
