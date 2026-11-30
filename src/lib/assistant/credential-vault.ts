@@ -45,3 +45,9 @@ export function openCredential(scope: string, row: { encrypted_key: string | nul
 export const sealPlatformOpenAIKey = (value: string) => sealCredential(platformScope, value);
 export const platformOpenAIKey = (row: Parameters<typeof openCredential>[1], fallback?: string) =>
   openCredential(platformScope, row, fallback);
+
+export function platformOpenAIKeyStatus(row: Parameters<typeof platformOpenAIKey>[0], fallback?: string) {
+  if (!row) return fallback ? "Deployment key configured" : "No key configured";
+  if (!row.encrypted_key) return "Revoked";
+  return platformOpenAIKey(row) ? "Encrypted key stored and readable" : "Stored key cannot be decrypted";
+}

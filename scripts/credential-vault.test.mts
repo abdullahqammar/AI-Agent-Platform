@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";
-import { platformOpenAIKey, sealPlatformOpenAIKey } from "../src/lib/assistant/credential-vault.ts";
+import { platformOpenAIKey, platformOpenAIKeyStatus, sealPlatformOpenAIKey } from "../src/lib/assistant/credential-vault.ts";
 
 test("credential encryption authenticates the key version and revocation blocks fallback", () => {
   const previousRing = process.env.AGENTFLOW_AI_KEYRING;
@@ -17,6 +17,10 @@ test("credential encryption authenticates the key version and revocation blocks 
     assert.notEqual(sealed.encrypted, sealPlatformOpenAIKey(synthetic).encrypted);
     const row = { encrypted_key: sealed.encrypted, key_version: sealed.version };
     assert.equal(platformOpenAIKey(row, "legacy"), synthetic);
+    assert.equal(platformOpenAIKeyStatus(row, "legacy"), "Encrypted key stored and readable");
+    assert.equal(platformOpenAIKeyStatus({ encrypted_key: null, key_version: null }, "legacy"), "Revoked");
+    assert.equal(platformOpenAIKeyStatus(undefined, "legacy"), "Deployment key configured");
+    assert.equal(platformOpenAIKeyStatus(undefined), "No key configured");
     assert.equal(platformOpenAIKey({ ...row, key_version: "v2" }, "legacy"), undefined);
     const tampered = Buffer.from(row.encrypted_key, "base64");
     tampered[28] ^= 1;
@@ -27,6 +31,7 @@ test("credential encryption authenticates the key version and revocation blocks 
     assert.equal(sealPlatformOpenAIKey(synthetic).version, "v2");
     process.env.AGENTFLOW_AI_KEYRING = JSON.stringify({ v2: second });
     assert.equal(platformOpenAIKey(row, "legacy"), undefined);
+    assert.equal(platformOpenAIKeyStatus(row, "legacy"), "Stored key cannot be decrypted");
   } finally {
     if (previousRing === undefined) delete process.env.AGENTFLOW_AI_KEYRING;
     else process.env.AGENTFLOW_AI_KEYRING = previousRing;

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getConnection } from "@/db/connection";
+import { platformOpenAIKeyStatus } from "@/lib/assistant/credential-vault";
 import { modelCatalog } from "@/lib/assistant/config";
 import { configuredManagedModel } from "@/lib/assistant/managed-model";
 import { verifiedSession } from "@/lib/workspace";
@@ -15,9 +16,9 @@ async function Credentials({ searchParams }: Props) {
   const credentials = await getConnection().begin("read only", async tx => {
     const [admin] = await tx`select 1 from platform_admins where user_id=${session.user.id}`;
     if (!admin) return null;
-    const [stored] = await tx`select encrypted_key is not null as present from platform_ai_credentials where provider='openai'`;
-    const state = stored ? stored.present ? "Encrypted key stored" : "Revoked" :
-      process.env.AGENTFLOW_OPENAI_KEY ? "Deployment key configured" : "No key configured";
+    const [stored] = await tx<{ encrypted_key: string | null; key_version: string | null }[]>`
+      select encrypted_key,key_version from platform_ai_credentials where provider='openai'`;
+    const state = platformOpenAIKeyStatus(stored, process.env.AGENTFLOW_OPENAI_KEY);
     const history = await tx<{
       id: string; operator: string; operation: "rotate" | "revoke"; occurred_at: string;
     }[]>`
