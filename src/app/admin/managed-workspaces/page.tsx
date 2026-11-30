@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { z } from "zod";
 import { getConnection } from "@/db/connection";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
 import { readWorkspaceEntitlement } from "@/lib/workspace-entitlements";
@@ -34,14 +35,17 @@ function WorkspaceEntitlements({ businessId }: { businessId: string }) {
 async function ManagedWorkspaces({ searchParams }: Props) {
   const session = await verifiedSession();
   if (!session) notFound();
-  const { result, page: pageParam } = await searchParams;
-  const page = typeof pageParam === "string" && /^[1-9][0-9]{0,7}$/.test(pageParam) ? Number(pageParam) : 1;
+  const { result, page: pageParam, workspace } = await searchParams;
+  const lookup = typeof workspace === "string" ? workspace.trim() : "";
+  const requested = z.uuid().safeParse(lookup);
+  const page = !lookup && typeof pageParam === "string" && /^[1-9][0-9]{0,7}$/.test(pageParam) ? Number(pageParam) : 1;
   const routes = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES);
   const register = await getConnection().begin(async tx => {
     const [admin] = await tx`select 1 from platform_admins where user_id=${session.user.id}`;
     if (!admin) return null;
-    const provisioned = await tx<{ business_id: string; created_date: string }[]>`
+    const provisioned = lookup && !requested.success ? [] : await tx<{ business_id: string; created_date: string }[]>`
       select business_id,to_char(created_at at time zone 'UTC','YYYY-MM-DD') as created_date from managed_workspace_provisions
+      ${requested.success ? tx`where business_id=${requested.data}` : tx``}
       order by created_at desc,business_id limit ${pageSize + 1} offset ${(page - 1) * pageSize}`;
     const rows = [];
     for (const provision of provisioned.slice(0, pageSize)) {
@@ -98,7 +102,17 @@ async function ManagedWorkspaces({ searchParams }: Props) {
     <section aria-labelledby="managed-register">
       <h2 id="managed-register">Recent managed workspaces</h2>
       <p>Entitlements come from deployment settings. Feature access also requires platform release and workspace preference.</p>
-      {workspaces.length === 0 ? <p>{page === 1 ? "No managed workspaces have been provisioned yet." : "No managed workspaces on this page."}</p> : (
+      <form action="/admin/managed-workspaces" method="get">
+        <label>Workspace ID<input name="workspace" defaultValue={lookup.slice(0, 36)} maxLength={36} required /></label>
+        <button>Find managed workspace</button>
+        {lookup && <Link href="/admin/managed-workspaces">Clear lookup</Link>}
+      </form>
+      {lookup && !requested.success && <p role="alert">Enter a valid workspace ID.</p>}
+      {workspaces.length === 0 ? (
+        !lookup || requested.success ? <p>{lookup
+          ? "No managed workspace matches this ID."
+          : page === 1 ? "No managed workspaces have been provisioned yet." : "No managed workspaces on this page."}</p> : null
+      ) : (
         <ul className="whatsapp-received-list">
           {workspaces.map(workspace => <li key={workspace.businessId}>
             <strong>{workspace.name}</strong>
@@ -108,7 +122,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
               : workspace.hasDraft ? "WhatsApp setup draft saved · routing pending" : "WhatsApp setup pending"}</p>
             {workspace.available && <WorkspaceEntitlements businessId={workspace.businessId} />}
             {workspace.available && (
-              <form className="managed-service-control" action={changeManagedWhatsAppService.bind(null, workspace.businessId, page)}>
+              <form className="managed-service-control" action={changeManagedWhatsAppService.bind(null, workspace.businessId, page, requested.data)}>
                 <span>{workspace.suspended ? "WhatsApp paused" : "WhatsApp service allowed"}</span>
                 <button name="action" value={workspace.suspended ? "resume" : "pause"}>
                   {workspace.suspended ? "Resume WhatsApp" : "Pause WhatsApp"}
@@ -116,7 +130,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
               </form>
             )}
             {workspace.canRegister && (
-              <form action={registerWhatsAppChannel.bind(null, workspace.businessId, page)}>
+              <form action={registerWhatsAppChannel.bind(null, workspace.businessId, page, requested.data)}>
                 <button>Register WhatsApp channel</button>
               </form>
             )}

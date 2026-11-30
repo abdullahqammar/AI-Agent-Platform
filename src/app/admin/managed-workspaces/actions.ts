@@ -28,21 +28,29 @@ export async function provisionManagedWorkspace(form: FormData) {
   redirect(path + "?result=" + result.status);
 }
 
-export async function changeManagedWhatsAppService(businessId: string, page: number, form: FormData) {
+export async function changeManagedWhatsAppService(businessId: string, page: number, workspace: string | undefined, form: FormData) {
   const session = await verifiedSession();
   if (!session || !z.uuid().safeParse(businessId).success) notFound();
   const action = z.enum(["pause", "resume"]).parse(form.get("action"));
   const result = await setManagedWhatsAppSuspension(getConnection(), session.user.id, businessId, action === "pause");
   if (result === "denied" || result === "unavailable") notFound();
-  redirect("/admin/managed-workspaces?" + new URLSearchParams({ result, page: String(page) }));
+  returnToRegister(result, page, workspace);
 }
 
-export async function registerWhatsAppChannel(businessId: string, page: number) {
+export async function registerWhatsAppChannel(businessId: string, page: number, workspace: string | undefined) {
   const session = await verifiedSession();
   if (!session || !z.uuid().safeParse(businessId).success) notFound();
   const result = await registerManagedWhatsAppChannel(
     getConnection(), session.user.id, businessId, configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES),
   );
   if (result === "denied" || result === "unavailable") notFound();
-  redirect("/admin/managed-workspaces?" + new URLSearchParams({ result, page: String(page) }));
+  returnToRegister(result, page, workspace);
+}
+
+
+function returnToRegister(result: string, page: number, workspace: string | undefined): never {
+  const query = new URLSearchParams({ result });
+  if (workspace) query.set("workspace", workspace);
+  else query.set("page", String(page));
+  redirect("/admin/managed-workspaces?" + query);
 }
