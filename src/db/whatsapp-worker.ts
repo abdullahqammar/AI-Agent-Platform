@@ -1,0 +1,86 @@
+import type { createConnection } from "./connection.ts";
+import { prepareWhatsAppReply } from "./whatsapp-automation.ts";
+import { dispatchWhatsAppReply } from "./whatsapp-outbound.ts";
+import { whatsappAutomationEnabled } from "../lib/whatsapp/automation.ts";
+import type { WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
+
+type Client = ReturnType<typeof createConnection>;
+type Dispatch = Parameters<typeof dispatchWhatsAppReply>[3];
+
+async function candidates(client: Client, route: WhatsAppRoute, generate: boolean) {
+  return client.begin(async tx => {
+    await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
+    const expired = await tx`
+      select attempt.source_message_id,c.id as thread
+      from whatsapp_ai_attempts attempt
+      join messages m on m.business_id=attempt.business_id and m.id=attempt.source_message_id
+      join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
+      join channel_connections ch on ch.business_id=m.business_id and ch.id=m.channel_id
+      where attempt.business_id=${route.businessId} and ch.provider='whatsapp' and ch.external_account_id=${route.phoneNumberId}
+        and attempt.state='running' and attempt.lease_until<=clock_timestamp()
+      order by attempt.lease_until limit 10 for update of c skip locked`;
+    for (const row of expired) {
+      const [recovered] = await tx`update whatsapp_ai_attempts set state='uncertain'
+        where source_message_id=${row.source_message_id} and state='running' returning source_message_id`;
+      if (!recovered) continue;
+      await tx`update conversations set needs_human=true,automation_epoch=automation_epoch+1
+        where id=${row.thread} and closed_at is null and not needs_human`;
+      await tx`insert into audit_events(business_id,action,target_id)
+        values(${route.businessId},'whatsapp.automation.lease_expired',${row.thread})`;
+    }
+    const queued = await tx<{ id: string }[]>`
+      select m.id from whatsapp_outbox o join messages m on m.business_id=o.business_id and m.id=o.message_id
+      join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
+      join channel_connections ch on ch.business_id=m.business_id and ch.id=m.channel_id
+      where o.business_id=${route.businessId} and ch.provider='whatsapp' and ch.external_account_id=${route.phoneNumberId}
+        and c.agent_id=${route.agentId ?? null} and o.state='queued'
+        and (m.staff_membership_id is null or not exists (select 1 from whatsapp_outbox other
+          join messages prior on prior.business_id=other.business_id and prior.id=other.message_id
+          where prior.conversation_id=c.id and other.source_message_id is not null and other.state='uncertain'))
+      order by o.created_at,m.id limit 10`;
+    const inbound = generate ? await tx<{ id: string }[]>`
+      select latest.id from conversations c
+      join channel_connections ch on ch.business_id=c.business_id and ch.id=c.channel_id
+      join agents a on a.business_id=c.business_id and a.id=c.agent_id and a.published_version=c.agent_version
+      cross join lateral (select id,occurred_at,access_generation from messages where conversation_id=c.id and direction='inbound'
+        order by occurred_at desc,id desc limit 1) latest
+      where c.business_id=${route.businessId} and ch.provider='whatsapp' and ch.external_account_id=${route.phoneNumberId}
+        and c.agent_id=${route.agentId ?? null} and a.active and not c.needs_human and c.closed_at is null
+        and latest.access_generation=a.access_generation and latest.occurred_at between now()-interval '24 hours' and now()
+        and not exists (select 1 from whatsapp_ai_attempts where source_message_id=latest.id)
+        and not exists (select 1 from whatsapp_outbox where source_message_id=latest.id)
+        and not exists (select 1 from messages m join whatsapp_ai_attempts job on job.source_message_id=m.id
+          where m.conversation_id=c.id and job.state='running')
+        and not exists (select 1 from messages m join whatsapp_outbox job on job.message_id=m.id
+          where m.conversation_id=c.id and job.state in ('queued','uncertain'))
+      order by latest.occurred_at,latest.id limit 10` : [];
+    return { expired: expired.length, queued, inbound };
+  });
+}
+
+export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], options: {
+  dispatch?: Dispatch;
+  model?: { send: typeof fetch; key: string };
+  signal?: AbortSignal;
+}) {
+  const stats = { recovered: 0, generation: 0, dispatch: 0 };
+  for (const route of routes) {
+    if (options.signal?.aborted) break;
+    if (!route.agentId) continue;
+    const jobs = await candidates(client, route, Boolean(options.model && whatsappAutomationEnabled(route)));
+    stats.recovered += jobs.expired;
+    if (options.dispatch) {
+      for (const job of jobs.queued) {
+        if (options.signal?.aborted) return stats;
+        if (await dispatchWhatsAppReply(client, route, job.id, options.dispatch)) stats.dispatch++;
+      }
+    }
+    if (options.model) {
+      for (const job of jobs.inbound) {
+        if (options.signal?.aborted) return stats;
+        if (await prepareWhatsAppReply(client, route, job.id, options.model)) stats.generation++;
+      }
+    }
+  }
+  return stats;
+}

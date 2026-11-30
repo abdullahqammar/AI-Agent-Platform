@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { createConnection } from "../src/db/connection.ts";
 import * as schema from "../src/db/schema.ts";
+import { runWhatsAppCycle } from "../src/db/whatsapp-worker.ts";
 import { prepareWhatsAppReply } from "../src/db/whatsapp-automation.ts";
 import { businessTemplate } from "../src/lib/assistant/config.ts";
 import { storeWhatsAppReceipts } from "../src/db/whatsapp-receipts.ts";
@@ -324,6 +325,36 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal(await dispatchWhatsAppReply(client, route, queued.messageId, {
           graphVersion: "v23.0", resolveCredential: async () => "synthetic-token", send,
         }), "accepted");
+        process.env.AGENTFLOW_WHATSAPP_AI_TURNS_PER_HOUR = "4";
+        const crash = { ...event, id: "wamid.automation-crash", sender: "1234567892" };
+        await storeWhatsAppDelivery(client, [crash], [route]);
+        const crashedSource = await withTenant(request, permission, async ({ tx }) => {
+          const [message] = await tx.select().from(schema.messages).where(eq(schema.messages.externalMessageId, crash.id));
+          await tx.insert(schema.whatsappAiAttempts).values({
+            businessId: a, sourceMessageId: message.id, agentId: ownAgent, model: "gpt-4.1-mini",
+            state: "running", leaseUntil: new Date(Date.now() - 1000),
+          });
+          return message;
+        });
+        const stats = await runWhatsAppCycle(client, [route], { model });
+        assert.equal(stats.recovered, 1);
+        assert.equal(stats.generation, 0);
+        assert.equal(requests, 1);
+        await withTenant(request, permission, async ({ tx }) => {
+          const [attempt] = await tx.select().from(schema.whatsappAiAttempts).where(eq(schema.whatsappAiAttempts.sourceMessageId, crashedSource.id));
+          const [thread] = await tx.select().from(schema.conversations).where(eq(schema.conversations.id, crashedSource.conversationId));
+          assert.equal(attempt.state, "uncertain");
+          assert.equal(thread.needsHuman, true);
+        });
+        const scheduled = { ...event, id: "wamid.automation-scheduled", sender: "1234567893" };
+        await storeWhatsAppDelivery(client, [scheduled], [route]);
+        assert.equal((await runWhatsAppCycle(client, [route], { model })).generation, 1);
+        assert.equal((await runWhatsAppCycle(client, [route], { model })).generation, 0);
+        assert.equal(requests, 2);
+        const dispatch = { graphVersion: "v23.0", resolveCredential: async () => "synthetic-token",
+          send: (async () => Response.json({ messages: [{ id: "wamid.scheduled-dispatch" }] })) as typeof fetch };
+        assert.equal((await runWhatsAppCycle(client, [route], { dispatch })).dispatch, 1);
+        assert.equal((await runWhatsAppCycle(client, [route], { dispatch })).dispatch, 0);
       } finally {
         for (const [key, value] of previous) {
           if (value === undefined) delete process.env[key];
@@ -344,6 +375,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           await tx`SELECT set_config('agentflow.business_id', ${business}, true)`;
           await tx`DELETE FROM audit_events WHERE business_id = ${business}`;
           await tx`DELETE FROM whatsapp_inbound_events WHERE business_id = ${business}`;
+          await tx`DELETE FROM whatsapp_ai_attempts WHERE business_id = ${business}`;
           await tx`DELETE FROM whatsapp_outbox WHERE business_id = ${business}`;
           await tx`DELETE FROM message_delivery_events WHERE business_id = ${business}`;
           await tx`DELETE FROM conversation_assignments WHERE business_id = ${business}`;

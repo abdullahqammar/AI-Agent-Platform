@@ -1,3 +1,4 @@
+import { resolveWhatsAppCredential } from "../src/lib/whatsapp/credentials.ts";
 import { z } from "zod";
 import { createConnection } from "../src/db/connection.ts";
 import { dispatchWhatsAppReply } from "../src/db/whatsapp-outbound.ts";
@@ -17,11 +18,7 @@ if (confirm !== "--send" || extra.length || !route || !z.uuid().safeParse(messag
   try {
     const outcome = await dispatchWhatsAppReply(client, route, messageId, {
       graphVersion,
-      resolveCredential: async (ref) => {
-        const tokenBindings = z.record(z.string(), z.string().regex(/^AGENTFLOW_WHATSAPP_TOKEN_[A-Z0-9_]+$/))
-          .parse(JSON.parse(process.env.AGENTFLOW_WHATSAPP_TOKEN_BINDINGS ?? "{}"));
-        return Object.hasOwn(tokenBindings, ref) ? process.env[tokenBindings[ref]] : undefined;
-      },
+      resolveCredential: resolveWhatsAppCredential,
     });
     console.log(outcome ?? "No eligible queued reply was dispatched.");
   } catch {

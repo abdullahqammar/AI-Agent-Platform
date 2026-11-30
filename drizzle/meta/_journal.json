@@ -134,6 +134,13 @@
       "when": 1796017481711,
       "tag": "0018_whatsapp_automation_source",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796018622416,
+      "tag": "0019_whatsapp_ai_attempt_leases",
+      "breakpoints": true
     }
   ]
 }

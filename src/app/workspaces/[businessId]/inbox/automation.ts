@@ -32,13 +32,16 @@ export async function changeWhatsAppMode(business: string, agent: string, thread
         on m.business_id=o.business_id and m.id=o.message_id
         where o.business_id=${business} and m.conversation_id=${thread}
           and o.state in ('queued','uncertain') limit 1`);
-      if (pending) return "pending";
+      const [generating] = await tx.execute(sql`select 1 from whatsapp_ai_attempts a join messages m
+        on m.business_id=a.business_id and m.id=a.source_message_id
+        where a.business_id=${business} and m.conversation_id=${thread} and a.state='running' limit 1`);
+      if (pending || generating) return "pending";
       await tx.execute(sql`update conversation_assignments set ended_at=clock_timestamp()
         where business_id=${business} and conversation_id=${thread} and ended_at is null`);
-      await tx.execute(sql`update conversations set needs_human=false where id=${thread}`);
+      await tx.execute(sql`update conversations set needs_human=false,automation_epoch=automation_epoch+1 where id=${thread}`);
     } else {
       if (current.needs_human) return "changed";
-      await tx.execute(sql`update conversations set needs_human=true where id=${thread}`);
+      await tx.execute(sql`update conversations set needs_human=true,automation_epoch=automation_epoch+1 where id=${thread}`);
       await tx.execute(sql`update whatsapp_outbox o set state='blocked' from messages m
         where m.business_id=o.business_id and m.id=o.message_id and m.conversation_id=${thread}
           and o.business_id=${business} and o.source_message_id is not null and o.state='queued'`);

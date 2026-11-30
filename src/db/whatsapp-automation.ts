@@ -12,11 +12,11 @@ export async function prepareWhatsAppReply(
 ) {
   const agentId = route.agentId;
   if (!agentId || !whatsappAutomationEnabled(route) || !model.key) return;
-  return client.begin(async tx => {
+  const claim = await client.begin(async tx => {
     await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
     await tx`select pg_advisory_xact_lock(hashtextextended(${"whatsapp-automation:" + route.businessId}, 0))`;
     const [source] = await tx`
-      select c.id as thread,c.channel_id,m.body,m.occurred_at,a.access_generation,cfg.settings
+      select c.id as thread,c.channel_id,m.body,m.occurred_at,c.automation_epoch,a.access_generation,cfg.settings
       from messages m
       join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
       join agents a on a.business_id=c.business_id and a.id=c.agent_id and a.published_version=c.agent_version
@@ -29,6 +29,10 @@ export async function prepareWhatsAppReply(
       for update of c`;
     if (!source) return;
 
+    const [attempted] = await tx`select 1 from whatsapp_ai_attempts attempt join messages original on original.business_id=attempt.business_id
+      and original.id=attempt.source_message_id where attempt.source_message_id=${inboundId}
+        or (original.conversation_id=${source.thread} and attempt.state='running')`;
+    if (attempted) return;
     const [already] = await tx`select 1 from whatsapp_outbox o join messages m
       on m.business_id=o.business_id and m.id=o.message_id
       where o.business_id=${route.businessId} and
@@ -64,13 +68,36 @@ export async function prepareWhatsAppReply(
     if (usage.turns >= whatsappAutomationLimit()) return handoff();
     await tx`insert into audit_events(business_id,action,target_id)
       values(${route.businessId},'whatsapp.automation.attempt',${source.thread})`;
-    const reply = await generateAnswer(config.data, [...history].reverse(), source.body, model.send, model.key).catch(() => null);
-    if (!reply || reply.handoff || reply.answer.length > 3000) return handoff();
-    // Publishing or revoking knowledge while the model was running invalidates the reply.
-    const [current] = await tx`select 1 from agents a join conversations c on c.business_id=a.business_id and c.agent_id=a.id
-      where c.id=${source.thread} and a.active and a.published_version=c.agent_version
-        and a.access_generation=${source.access_generation} for share of a`;
-    if (!current) return handoff();
+    await tx`insert into whatsapp_ai_attempts(business_id,source_message_id,agent_id,model,state,lease_until)
+      values(${route.businessId},${inboundId},${agentId},${config.data.model},'running',clock_timestamp()+interval '60 seconds')`;
+    return { state: "claimed" as const, source, config: config.data, history: [...history].reverse() };
+  });
+  if (!claim || claim.state !== "claimed") return claim;
+
+  const { source, config, history } = claim;
+  const reply = await generateAnswer(config, history, String(source.body), model.send, model.key).catch(() => null);
+  return client.begin(async tx => {
+    await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
+    const [current] = await tx`select c.needs_human,c.automation_epoch,c.closed_at,a.active,
+        a.access_generation,a.published_version=c.agent_version as current_version,
+        (select id from messages where conversation_id=c.id and direction='inbound'
+          order by occurred_at desc,id desc limit 1) as latest
+      from conversations c join agents a on a.business_id=c.business_id and a.id=c.agent_id
+      where c.id=${source.thread} for update of c for share of a`;
+    const [attempt] = await tx`update whatsapp_ai_attempts
+      set state=${reply ? 'finished' : 'uncertain'},
+          input_tokens=${reply?.usage.inputTokens ?? null},output_tokens=${reply?.usage.outputTokens ?? null}
+      where source_message_id=${inboundId} and state='running' and lease_until>clock_timestamp() returning source_message_id`;
+    if (!attempt || !current || current.needs_human || current.closed_at ||
+        current.automation_epoch !== source.automation_epoch) return;
+    if (!reply || reply.handoff || reply.answer.length > 3000) {
+      await tx`update conversations set needs_human=true,automation_epoch=automation_epoch+1 where id=${source.thread}`;
+      await tx`insert into audit_events(business_id,action,target_id)
+        values(${route.businessId},'whatsapp.automation.handoff',${source.thread})`;
+      return { state: "handoff" as const };
+    }
+    if (!current.active || !current.current_version || current.access_generation !== source.access_generation ||
+        current.latest !== inboundId || !whatsappAutomationEnabled(route)) return;
     const [outbound] = await tx`insert into messages(business_id,conversation_id,channel_id,direction,body,usage,access_generation)
       values(${route.businessId},${source.thread},${source.channel_id},'outbound',${reply.answer},${JSON.stringify(reply.usage)}::text::jsonb,${source.access_generation})
       returning id`;

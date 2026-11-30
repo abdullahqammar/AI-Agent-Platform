@@ -239,6 +239,7 @@ export const customerIdentities = pgTable("customer_identities", {
 ]).enableRLS();
 
 export const conversations = pgTable("conversations", {
+  automationEpoch: integer("automation_epoch").notNull().default(0),
   agentVersion: integer("agent_version"),
   needsHuman: boolean("needs_human").notNull().default(false),
   testMode: boolean("test_mode").notNull().default(false),
@@ -285,6 +286,23 @@ export const messages = pgTable("messages", {
   foreignKey({ columns: [t.businessId, t.conversationId, t.channelId], foreignColumns: [conversations.businessId, conversations.id, conversations.channelId], name: "message_conversation_channel_fk" }),
   foreignKey({ columns: [t.businessId, t.staffMembershipId], foreignColumns: [memberships.businessId, memberships.id], name: "message_staff_tenant_fk" }),
   index().on(t.businessId, t.conversationId, t.occurredAt),
+]).enableRLS();
+
+export const whatsappAiAttempts = pgTable("whatsapp_ai_attempts", {
+  sourceMessageId: uuid("source_message_id").primaryKey(),
+  businessId: businessId(),
+  createdAt: createdAt(),
+  agentId: uuid("agent_id").notNull(),
+  model: text("model").notNull(),
+  state: text("state", { enum: ["running", "finished", "uncertain"] }).notNull(),
+  leaseUntil: instant("lease_until").notNull(),
+  inputTokens: integer("input_tokens"),
+  outputTokens: integer("output_tokens"),
+}, (t) => [
+  foreignKey({ name: "whatsapp_ai_source_tenant_fk", columns: [t.businessId, t.sourceMessageId], foreignColumns: [messages.businessId, messages.id] }),
+  foreignKey({ name: "whatsapp_ai_agent_tenant_fk", columns: [t.businessId, t.agentId], foreignColumns: [agents.businessId, agents.id] }),
+  check("whatsapp_ai_attempt_state", sql`${t.state} in ('running','finished','uncertain')`),
+  index().on(t.businessId, t.state, t.leaseUntil),
 ]).enableRLS();
 
 export const whatsappOutbox = pgTable("whatsapp_outbox", {
