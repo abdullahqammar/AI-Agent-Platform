@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { createConnection } from "../src/db/connection.ts";
 import * as schema from "../src/db/schema.ts";
+import { dispatchWhatsAppReply } from "../src/db/whatsapp-outbound.ts";
 import { storeWhatsAppDelivery } from "../src/db/whatsapp-inbound.ts";
 import { createTenantAccess, TenantAccessDenied } from "../src/db/tenant.ts";
 
@@ -187,6 +188,49 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
       });
     });
 
+    await t.test("outbound dispatch claims once and holds ambiguous attempts or revoked credentials", async () => {
+      const phone = String(randomInt(100000000, 999999999));
+      const route = { businessId: a, accountId: "12345", phoneNumberId: phone, agentId: ownAgent };
+      const ids = [randomUUID(), randomUUID(), randomUUID()];
+      await withTenant(request, permission, async ({ tx, membershipId }) => {
+        await tx.update(schema.roles).set({ name: "Owner" }).where(eq(schema.roles.id, roles[0]));
+        const channelId = randomUUID();
+        await tx.insert(schema.channelConnections).values({ id: channelId, businessId: a, provider: "whatsapp",
+          externalAccountId: phone, credentialRef: `agentflow/channels/${a}/${channelId}` });
+        await tx.insert(schema.agentChannels).values({ businessId: a, agentId: ownAgent, channelId });
+        await tx.insert(schema.customerIdentities).values({ businessId: a, channelId, customerId: ownCustomer, externalCustomerId: "1234567890" });
+        const [thread] = await tx.insert(schema.conversations).values({
+          businessId: a, channelId, customerId: ownCustomer, agentId: ownAgent, agentVersion: 1, needsHuman: true,
+        }).returning({ id: schema.conversations.id });
+        await tx.insert(schema.conversationAssignments).values({ businessId: a, conversationId: thread.id, membershipId });
+        await tx.insert(schema.messages).values({ businessId: a, channelId, conversationId: thread.id, direction: "inbound", body: "Hello" });
+        for (const id of ids) {
+          await tx.insert(schema.messages).values({ id, businessId: a, channelId, conversationId: thread.id,
+            direction: "outbound", body: "Reply", staffMembershipId: membershipId });
+          await tx.insert(schema.whatsappOutbox).values({ businessId: a, messageId: id });
+        }
+      });
+      let calls = 0;
+      const options = { graphVersion: "v23.0", resolveCredential: async () => "synthetic-token",
+        send: (async (url, init) => {
+          calls++;
+          assert.equal(String(url), `https://graph.facebook.com/v23.0/${phone}/messages`);
+          assert.equal(JSON.parse(String(init?.body)).to, "1234567890");
+          if (calls === 2) throw new Error("synthetic timeout");
+          return Response.json({ messages: [{ id: "wamid.synthetic-outbound" }] });
+        }) as typeof fetch };
+      assert.equal(await dispatchWhatsAppReply(client, { ...route, businessId: b }, ids[0], options), undefined);
+      await Promise.all([dispatchWhatsAppReply(client, route, ids[0], options), dispatchWhatsAppReply(client, route, ids[0], options)]);
+      assert.equal(await dispatchWhatsAppReply(client, route, ids[1], options), "uncertain");
+      assert.equal(await dispatchWhatsAppReply(client, route, ids[1], options), undefined);
+      assert.equal(await dispatchWhatsAppReply(client, route, ids[2], { ...options, resolveCredential: async () => undefined }), "blocked");
+      assert.equal(calls, 2);
+      await withTenant(request, permission, async ({ tx }) => {
+        const rows = await tx.select().from(schema.whatsappOutbox);
+        assert.deepEqual(ids.map(id => rows.find(row => row.messageId === id)?.state), ["accepted", "uncertain", "blocked"]);
+      });
+    });
+
     await t.test("timezone validation rejects abbreviations", async () => {
       await assert.rejects(withTenant(request, permission, async ({ tx }) => {
         await tx.insert(schema.locations).values({ businessId: a, name: "Test location", timezone: "PST" });
@@ -198,6 +242,9 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         for (const business of businesses) {
           await tx`SELECT set_config('agentflow.business_id', ${business}, true)`;
           await tx`DELETE FROM whatsapp_inbound_events WHERE business_id = ${business}`;
+          await tx`DELETE FROM whatsapp_outbox WHERE business_id = ${business}`;
+          await tx`DELETE FROM message_delivery_events WHERE business_id = ${business}`;
+          await tx`DELETE FROM conversation_assignments WHERE business_id = ${business}`;
           await tx`DELETE FROM messages WHERE business_id = ${business}`;
           await tx`DELETE FROM conversations WHERE business_id = ${business}`;
           await tx`DELETE FROM customer_identities WHERE business_id = ${business}`;

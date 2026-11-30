@@ -287,6 +287,21 @@ export const messages = pgTable("messages", {
   index().on(t.businessId, t.conversationId, t.occurredAt),
 ]).enableRLS();
 
+export const whatsappOutbox = pgTable("whatsapp_outbox", {
+  messageId: uuid("message_id").primaryKey(),
+  businessId: businessId(),
+  createdAt: createdAt(),
+  state: text("state", { enum: ["queued", "uncertain", "accepted", "blocked"] }).notNull().default("queued"),
+}, (t) => [
+  foreignKey({
+    name: "whatsapp_outbox_message_tenant_fk",
+    columns: [t.businessId, t.messageId],
+    foreignColumns: [messages.businessId, messages.id],
+  }),
+  check("whatsapp_outbox_state", sql`${t.state} in ('queued','uncertain','accepted','blocked')`),
+  index().on(t.businessId, t.state, t.createdAt),
+]).enableRLS();
+
 export const messageDeliveryEvents = pgTable("message_delivery_events", {
   id: id(),
   businessId: businessId(),

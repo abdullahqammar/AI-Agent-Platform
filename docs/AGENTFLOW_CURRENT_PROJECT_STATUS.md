@@ -132,6 +132,6 @@ Migration 0012 adds the platform administrator grants and identity revisions. It
 
 ## WhatsApp launch and session reliability
 
-Committed webhook intake verifies signatures and records deduplicated inbound text for configured routes. Staff Handoffs displays recent messages under workspace authorization. Staff replies, automatic responses, guided number verification, and commercial platform operations remain launch work. The two provisioning paths share the same workspace and channel model.
+Committed webhook intake verifies signatures and records deduplicated inbound text for configured routes. Staff Handoffs displays recent messages under workspace authorization. Assigned staff can queue replies, and mocked dispatch verifies duplicate prevention, provider acceptance, credential revocation, and ambiguous-outcome suppression. Live delivery, receipts, automatic responses, guided number verification, and commercial platform operations remain launch work. The two provisioning paths share the same workspace and channel model.
 
 Start and verify local PostgreSQL before starting the app. In the managed AgentFlow environment, use `bash /workspace/scratch/agentflow-db.sh` and verify migrations with `npm run db:migrate`. The landing page presents a retry message when session lookup fails. Authentication diagnostics omit underlying error payloads because those payloads can include query parameters and session tokens.

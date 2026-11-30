@@ -49,7 +49,7 @@ async function Studio({ params, searchParams }: Props) {
     const selected = threads.find((t) => t.id === thread);
     const messages = selected
       ? await tx.execute(
-          sql`select m.id,m.direction,m.body,m.usage,m.knowledge_indexes,m.staff_membership_id,s.display_name from messages m left join business_memberships s on s.business_id=m.business_id and s.id=m.staff_membership_id where m.conversation_id=${thread} order by m.occurred_at,m.id`,
+          sql`select m.id,m.direction,m.body,m.usage,m.knowledge_indexes,m.staff_membership_id,s.display_name,o.state as whatsapp_state from messages m left join whatsapp_outbox o on o.business_id=m.business_id and o.message_id=m.id left join business_memberships s on s.business_id=m.business_id and s.id=m.staff_membership_id where m.conversation_id=${thread} order by m.occurred_at,m.id`,
         )
       : [];
     const [assignment] = selected?.needs_human ? await tx.execute(sql`select id from conversation_assignments
@@ -72,7 +72,7 @@ async function Studio({ params, searchParams }: Props) {
   const hasWithdrawnSource = config.knowledge.some(({ shared }) =>
     shared && data.facts.some(fact => fact.key === shared.key && fact.cutoff >= shared.revision));
   const formAction = act.bind(null, businessId);
-  const staffAction = data.selected?.provider === "in-app" && data.assignment && agent && thread ? respond.bind(null, businessId, agent, thread, String(data.assignment.id), randomUUID()) : undefined;
+  const staffAction = data.assignment && agent && thread ? respond.bind(null, businessId, agent, thread, String(data.assignment.id), randomUUID()) : undefined;
   const fields = (
     <>
       {agent && <input type="hidden" name="agent" value={agent} />}
@@ -120,6 +120,7 @@ async function Studio({ params, searchParams }: Props) {
               </strong>{" "}
               {String(m.body)}
             </p>
+            {m.whatsapp_state ? <p className="muted">WhatsApp: {String(m.whatsapp_state)}</p> : null}
             {usage && (
               <p className="version-model">
                 {modelCatalog[usage.model].label} · {usage.inputTokens} input tokens · {usage.outputTokens} output tokens
@@ -170,9 +171,12 @@ async function Studio({ params, searchParams }: Props) {
                 : "OpenAI could not return a reply. Check the server’s OpenAI API key and provider availability, or save a draft using local Ollama."}
             </p>
           )}
-          {query.staffNotice && <p role="alert">{query.staffNotice === "empty" ? "Enter a reply of up to 3,000 characters." : "The assignment changed. Check the queue before replying."}</p>}
+          {query.staffNotice && <p role="alert">{query.staffNotice === "empty" ? "Enter a reply of up to 3,000 characters." : query.staffNotice === "window" ? "A recent customer message is required to queue a WhatsApp reply." : "The assignment changed. Check the queue before replying."}</p>}
           {data.selected?.closed_at ? <p>Resolved by staff</p> : data.selected?.provider === "whatsapp" ? (
-            <p>Reply from WhatsApp. <Link href={`/workspaces/${businessId}/inbox`}>Manage assignment</Link></p>
+            staffAction ? <form action={staffAction}>
+              <label>WhatsApp reply<textarea name="body" required maxLength={3000} /></label>
+              <button name="action" value="reply">Queue WhatsApp reply</button>
+            </form> : <Link href={`/workspaces/${businessId}/inbox`}>Manage assignment</Link>
           ) : data.selected?.needs_human ? (
             <>
               <p>Awaiting staff follow-up</p>

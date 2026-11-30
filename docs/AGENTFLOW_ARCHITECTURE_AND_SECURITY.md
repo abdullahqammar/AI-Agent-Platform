@@ -125,3 +125,12 @@ The public image route accepts only a SHA-256 digest. Replacing an image changes
 | Privacy and oversight | Workspace-scoped data and transaction audit events are available | Verify retention, export, deletion, privileged access monitoring, and customer support audit trails |
 
 Critical unresolved findings block commercial launch. Review Meta Embedded Signup, app permissions and Tech Provider eligibility, current messaging windows and template rules, consent, pricing, and supported regions before commercial activation. Official Meta documentation was blocked by the current network proxy. Current rates and approval eligibility remain unverified.
+
+
+## WhatsApp outbound staff replies
+
+The staff reply action locks the conversation and active assignment and writes the message, audit event, and outbox row in one transaction. The server binds a message UUID to the form for replay deduplication. Staff can queue free-form text only after recent inbound activity, using a provisional 24-hour rule pending Meta compliance verification. The dispatcher rechecks the tenant, route, assigned assistant, staff membership and role, active assignment, and recent inbound activity at claim time.
+
+Dispatch changes the row to uncertain before contacting the Graph API. A worker crash, transport timeout, unknown provider response, or failure to persist acceptance leaves the row uncertain. It is excluded from automatic replay. Definite rejection or a missing credential blocks the attempt. A provider message ID indicates acceptance, and delivery and read receipts still require integration. Assignment revocation cannot cancel a send already claimed for provider I/O.
+
+For an explicitly authorized provider test, use `node --use-env-proxy scripts/dispatch-whatsapp-reply.mts --send PHONE_NUMBER_ID MESSAGE_UUID`. Supply the approved Graph API version in `AGENTFLOW_WHATSAPP_GRAPH_VERSION`. Supply `AGENTFLOW_WHATSAPP_TOKEN_BINDINGS` as a JSON mapping from tenant-bound credential reference to an environment variable named with the `AGENTFLOW_WHATSAPP_TOKEN_` prefix. Store token values in secure server-side bindings. Local tests inject a mock transport. Live provider delivery, Graph API version eligibility, Meta approvals, consent, current session and template rules, and pricing remain unverified.

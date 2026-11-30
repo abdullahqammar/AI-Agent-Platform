@@ -13,20 +13,29 @@ export async function respond(business: string, agent: string, thread: string, a
   if (body && !body.success) redirect(path + "&staffNotice=empty");
 
   const accepted = await asAssistantManager(business, async ({ tx, membershipId, staffName }) => {
-    const [held] = await tx.execute(sql`select c.channel_id from conversations c
+    const [held] = await tx.execute(sql`select c.channel_id,ch.provider from conversations c
       join conversation_assignments a on a.business_id=c.business_id and a.conversation_id=c.id
       join channel_connections ch on ch.business_id=c.business_id and ch.id=c.channel_id
       where c.business_id=${business} and c.agent_id=${agent} and c.id=${thread}
-      and ch.provider='in-app' and c.needs_human and c.closed_at is null
+      and ch.provider in ('in-app','whatsapp') and c.needs_human and c.closed_at is null
       and a.id=${assignment} and a.membership_id=${membershipId} and a.ended_at is null
       for update of c,a`);
-    if (!held) return false;
+    if (!held || (action === "resolve" && held.provider === "whatsapp")) return false;
+    if (held.provider === "whatsapp") {
+      const [eligible] = await tx.execute(sql`select 1 from messages
+        where business_id=${business} and conversation_id=${thread} and direction='inbound'
+          and occurred_at between now()-interval '24 hours' and now() limit 1`);
+      if (!eligible) return "window" as const;
+    }
     if (action === "reply") {
       const [saved] = await tx.execute(sql`insert into messages
         (id,business_id,conversation_id,channel_id,direction,body,staff_membership_id,occurred_at)
         values(${requestId},${business},${thread},${String(held.channel_id)},'outbound',${body?.data},${membershipId},clock_timestamp())
         on conflict (id) do nothing returning id`);
       if (!saved) return true;
+      if (held.provider === "whatsapp") {
+        await tx.execute(sql`insert into whatsapp_outbox(business_id,message_id) values(${business},${requestId})`);
+      }
       await tx.execute(sql`update business_memberships set display_name=${staffName}
         where business_id=${business} and id=${membershipId} and display_name is null`);
     } else {
@@ -41,5 +50,5 @@ export async function respond(business: string, agent: string, thread: string, a
     if (serialization.safeParse(error).success || serialization.safeParse(error instanceof Error && error.cause).success) return false;
     throw error;
   });
-  redirect(path + (accepted ? "" : "&staffNotice=changed"));
+  redirect(path + (accepted === "window" ? "&staffNotice=window" : accepted ? "" : "&staffNotice=changed"));
 }
