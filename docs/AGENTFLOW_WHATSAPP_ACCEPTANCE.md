@@ -4,7 +4,7 @@
 
 Use a disposable AgentFlow PostgreSQL database and apply migrations with the existing restricted database role. Run the database, webhook, feature availability and provider adapter suites. The database suite injects mock provider transports and exercises concurrent claims, expired leases, duplicate deliveries, ambiguous provider responses, and competing budget reservations. Exercise the WhatsApp setup and staff flows in Chromium. Check that workspace owners and anonymous users cannot open the platform usage page.
 
-Run the worker with both provider operation flags absent or set to false to exercise startup, polling and SIGTERM handling without contacting providers. Use an explicitly configured synthetic workspace route. The process logs aggregate progress and polling errors. Use a supervisor to restart the process after host or worker failure.
+Run the worker with both provider operation flags absent or set to false to exercise startup, polling and SIGTERM handling without contacting providers. Use an explicitly configured synthetic workspace route. The process logs aggregate progress, polling errors, a successful polling heartbeat at startup and at most once per minute during healthy polling, and graceful shutdown. The first successful cycle after an error emits a fresh heartbeat. Use a supervisor to restart the process after host or worker failure. Alert on missing successful polling with a threshold that accounts for cycle duration. These logs measure polling health. Verify delivery and provider availability separately.
 
 ## Database restore exercise
 

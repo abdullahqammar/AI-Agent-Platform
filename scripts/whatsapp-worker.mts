@@ -24,6 +24,7 @@ if (process.argv.length !== 3 || process.argv[2] !== "--run" || !routes.length |
   }
   let delay = 1000;
   let nextRetentionSweep = 0;
+  let nextHeartbeat = 0;
   console.log("AgentFlow WhatsApp worker started.", { routes: routes.length, allowSend, allowModel });
   try {
     while (!shutdown.signal.aborted) {
@@ -40,8 +41,14 @@ if (process.argv.length !== 3 || process.argv[2] !== "--run" || !routes.length |
           if (purged) console.log("Expired customer preferences removed.", { purged });
           nextRetentionSweep = Date.now() + 60_000;
         }
+        const now = performance.now();
+        if (now >= nextHeartbeat && !shutdown.signal.aborted) {
+          console.log("WhatsApp worker polling healthy.");
+          nextHeartbeat = now + 60_000;
+        }
         delay = 1000;
       } catch {
+        nextHeartbeat = 0;
         delay = Math.min(delay * 2, 30000);
         console.warn("WhatsApp worker cycle failed. Retrying polling.", { delay });
       }
@@ -49,5 +56,6 @@ if (process.argv.length !== 3 || process.argv[2] !== "--run" || !routes.length |
     }
   } finally {
     await client.end();
+    console.log("AgentFlow WhatsApp worker stopped.");
   }
 }
