@@ -2,7 +2,7 @@
 
 The full capability inventory is in section 6 of the master product blueprint. Track status, dependencies, acceptance evidence, launch blockers and Owner decisions in the [master completion register](AGENTFLOW_MASTER_COMPLETION_REGISTER.md).
 
-Apply the standing autonomous development directive in [AGENTS.md](../AGENTS.md). Select the highest-priority unblocked requirement, verify and push each milestone, update acceptance evidence and continue. Record external blockers and Owner decisions here or in the master completion register, then proceed with independent work.
+Apply the standing autonomous development directive in [AGENTS.md](../AGENTS.md). Completing a batch is a checkpoint, not a stopping condition. Automatically proceed to the next actionable requirement without waiting for Owner confirmation. Verify and push each milestone and update acceptance evidence. Record external blockers and Owner decisions here or in the master completion register, then proceed with independent work.
 
 ## First MVP release
 

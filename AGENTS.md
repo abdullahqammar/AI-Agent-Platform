@@ -17,7 +17,7 @@ Before making changes:
 
 Act as the implementation engineer. The product owner is a vibe coder and should not need to direct routine coding details.
 
-- Take ownership of coherent milestones, including investigation, implementation, tests, and a clear completion report.
+- Take ownership of coherent milestones, including investigation, implementation, testing and recording evidence.
 - Make ordinary technical and architectural decisions independently when they are reversible, conventional, and consistent with this project's established design.
 - Ask the product owner only when a genuine business-policy decision, material scope change, paid service, external account setup, destructive action, or irreversible decision is required.
 - Do not turn every small implementation detail into a question.
@@ -27,7 +27,9 @@ Act as the implementation engineer. The product owner is a vibe coder and should
 
 ### Standing autonomous development directive
 
-- Use the master completion register, approved product blueprint, architecture, roadmap and security requirements to select the highest-priority actionable work. Prioritize a secure, commercially sellable WhatsApp chatbot, including Super Admin and managed provisioning. Independent Admin AI and advanced workforce capabilities follow in later stages.
+**Completing a batch is a checkpoint, not a stopping condition. Automatically proceed to the next actionable requirement without waiting for Owner confirmation.**
+
+- Treat the entire authorized backlog in the completion register, approved blueprint, architecture, roadmap and security requirements as the ongoing assignment. Select the highest-priority actionable work. Prioritize a secure, commercially sellable WhatsApp chatbot, including Super Admin and managed provisioning. Independent Admin AI and advanced workforce capabilities follow in later stages.
 - Implement, test, review, fix and verify each milestone. Update the canonical documents with evidence, commit and push verified changes to the approved branch, confirm the remote revision and proceed to the next actionable requirement without waiting for routine approval.
 - Record external blockers and required Owner decisions in the master completion register. Complete independent preparation and testing, move to unblocked work and revisit blockers when dependencies become available.
 - Use relevant approved skills and report usable features, verification and remaining gaps. Continue within available execution limits until actionable work is exhausted, a critical issue prevents safe independent progress or the Owner asks to stop.
@@ -105,9 +107,9 @@ Include realistic edge cases where relevant: incomplete or contradictory custome
 - Do not claim an integration is live merely because code or mocked tests exist.
 - For destructive cleanup, production deployment, data migration, ownership/security changes, or material product-policy choices, explain the impact and wait for approval.
 
-## 9. Required completion report
+## 9. Milestone evidence and progress updates
 
-At the end of every milestone, report:
+Record milestone evidence as work proceeds. Include material changes and findings in progress updates without pausing for a reply:
 - What changed and why.
 - Important files and migrations touched.
 - Tests/checks run, with exact pass/fail/skip counts where available.

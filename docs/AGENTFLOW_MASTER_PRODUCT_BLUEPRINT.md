@@ -843,22 +843,11 @@ Do not run production migrations, deploy, activate paid services or send real cu
 
 ## 13. Execution order
 
-Follow this order:
+Read the repository instructions and verify Git state before changing the project. Use the master completion register to select the highest-priority authorized work. Verify each milestone, record the evidence and blockers, commit and push to the approved branch.
 
-1. Read existing project instructions and documentation.
-2. Inspect AgentFlow's actual state and preserve existing changes.
-3. Inspect OnPlas read-only and prepare the reference catalog.
-4. Create the permanent AgentFlow blueprint, roadmap, status, architecture/security, reference catalog, startup instructions and update protocol.
-5. Update root `AGENTS.md` carefully.
-6. Reconcile the roadmap with the actual implementation.
-7. Implement workspace invitations and role management.
-8. Run the complete relevant test and verification suite.
-9. Update the roadmap and current project status with the actual results.
-10. Report the next highest-priority milestone.
+Completing a batch is a checkpoint, not a stopping condition. Automatically proceed to the next actionable requirement without waiting for Owner confirmation.
 
-Do not stop after producing a plan. Complete the documentation and proceed with the implementation milestone unless a genuine external dependency or Product Owner decision prevents it.
-
-If a decision is genuinely needed, explain the exact decision, why it matters and your recommendation. Continue all independent work rather than waiting unnecessarily.
+When a genuine external dependency or Owner decision blocks a requirement, record what is needed and proceed with independent work. Preserve all security, spending, production, and approval boundaries in [AGENTS.md](../AGENTS.md).
 
 ## 14. Future-session continuity — mandatory
 
@@ -883,22 +872,9 @@ At the end of every significant implementation session:
 
 Do not silently change agreed business decisions. Record proposed changes and seek the Product Owner's decision when necessary.
 
-## 15. Final report
+## 15. Progress and acceptance evidence
 
-When finished, provide:
-
-1. Repository verification and confirmation that OnPlas remained untouched.
-2. Documentation files created or updated.
-3. Summary of OnPlas capabilities/components worth adapting.
-4. Complete roadmap overview and actual implementation status.
-5. Workspace invitation and role-management functionality implemented.
-6. Database migrations created and applied locally.
-7. Exact test results, including failures and skipped tests.
-8. Security and tenant-isolation verification.
-9. Browser and responsive verification.
-10. External setup or manual actions still required.
-11. Remaining limitations.
-12. The single highest-priority next milestone.
+Record verified changes, tests, migrations, tenant-isolation checks, browser evidence, external dependencies, and the next actionable requirement as work proceeds. Progress updates follow the standing directive in AGENTS.md and require no routine confirmation. Summarize remaining work when a genuine stopping condition applies.
 
 Use accurate status labels:
 - Planned.
