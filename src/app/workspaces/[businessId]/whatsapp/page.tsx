@@ -23,14 +23,20 @@ async function Setup({ params, searchParams }: Props) {
         and ${agents.active} and ${agents.publishedVersion} is not null)`,
     })
       .from(businesses).where(eq(businesses.id, businessId));
-    const channels = await tx.execute<{ id: string; phone: string; stored: boolean; encrypted: boolean; referenced: boolean; assigned_agents: string[]; inbound_recorded: boolean }>(sql`
+    const channels = await tx.execute<{ id: string; phone: string; stored: boolean; encrypted: boolean; referenced: boolean; assigned_agents: string[]; inbound_recorded: boolean; delivery_recorded: boolean }>(sql`
       select c.id,c.external_account_id as phone,s.channel_id is not null as stored,
         s.encrypted_key is not null as encrypted,c.credential_ref is not null as referenced,
         array(select a.id::text from agent_channels ac
           join agents a on a.business_id=ac.business_id and a.id=ac.agent_id
           where ac.business_id=c.business_id and ac.channel_id=c.id and a.active and a.published_version is not null) as assigned_agents,
         exists (select 1 from whatsapp_inbound_events e
-          where e.business_id=c.business_id and e.channel_id=c.id) as inbound_recorded
+          where e.business_id=c.business_id and e.channel_id=c.id) as inbound_recorded,
+        exists (select 1 from conversations thread
+          join messages m on m.business_id=thread.business_id and m.conversation_id=thread.id
+          join whatsapp_outbox o on o.business_id=m.business_id and o.message_id=m.id
+          join message_delivery_events e on e.business_id=m.business_id and e.message_id=m.id
+          where thread.business_id=c.business_id and thread.channel_id=c.id and m.direction='outbound'
+            and e.status in ('delivered','read')) as delivery_recorded
       from channel_connections c left join whatsapp_channel_credentials s
         on s.business_id=c.business_id and s.channel_id=c.id
       where c.business_id=${businessId} and c.provider='whatsapp' order by c.created_at,c.id`);
@@ -91,7 +97,9 @@ async function Setup({ params, searchParams }: Props) {
                 {routedChannel && <span>{routedChannel.inbound_recorded
                   ? "Inbound message recorded for this number."
                   : "No inbound message recorded for this number yet."}</span>}
-                <span>Live outbound delivery verification is separate.</span>
+                {routedChannel && <span>{routedChannel.delivery_recorded
+                  ? "Outbound delivery receipt recorded for this number."
+                  : "No outbound delivery receipt recorded for this number yet."}</span>}
               </p>
             </li>}
           </ol>
