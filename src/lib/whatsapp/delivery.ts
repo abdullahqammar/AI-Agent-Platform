@@ -17,7 +17,7 @@ const envelope = z.object({
     })),
   })),
 });
-const routing = z.array(z.object({ accountId: metaId, phoneNumberId: metaId, businessId: z.uuid() }));
+const routing = z.array(z.object({ accountId: metaId, phoneNumberId: metaId, businessId: z.uuid(), agentId: z.uuid().optional() }));
 export type WhatsAppRoute = z.infer<typeof routing>[number];
 
 export function decodeDelivery(body: Uint8Array) {

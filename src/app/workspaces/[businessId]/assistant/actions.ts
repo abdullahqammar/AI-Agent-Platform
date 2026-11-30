@@ -123,7 +123,10 @@ export async function act(business: string, form: FormData) {
     }
     if (!thread) throw Error("Conversation required");
     const [conversation] = await tx.execute(
-      sql`select * from conversations where id=${thread} and agent_id=${agent} and agent_version=${version} for update`,
+      sql`select c.* from conversations c join channel_connections ch
+        on ch.business_id=c.business_id and ch.id=c.channel_id
+        where c.id=${thread} and c.agent_id=${agent} and c.agent_version=${version}
+        and ch.provider='in-app' for update of c`,
     );
     if (!conversation || conversation.closed_at || conversation.needs_human)
       throw Error("Conversation unavailable");

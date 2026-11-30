@@ -1,7 +1,7 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import type { createConnection } from "./connection.ts";
-import { channelConnections, whatsappInboundEvents } from "./schema.ts";
+import { agentChannels, agentConfigurations, agents, channelConnections, conversations, customerIdentities, customers, messages, whatsappInboundEvents } from "./schema.ts";
 import type { decodeDelivery, WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
 
 type Event = NonNullable<ReturnType<typeof decodeDelivery>>[number];
@@ -19,12 +19,50 @@ export async function storeWhatsAppDelivery(
       await tx.execute(sql`select set_config('agentflow.business_id', ${route.businessId}, true)`);
       const [channel] = await tx.select({ id: channelConnections.id }).from(channelConnections)
         .where(and(eq(channelConnections.businessId, route.businessId),
-          eq(channelConnections.provider, "whatsapp"), eq(channelConnections.externalAccountId, event.phoneNumberId)));
+          eq(channelConnections.provider, "whatsapp"), eq(channelConnections.externalAccountId, event.phoneNumberId))).for("update");
       if (!channel) throw new Error("WhatsApp channel unavailable");
-      await tx.insert(whatsappInboundEvents).values({
+      const [stored] = await tx.insert(whatsappInboundEvents).values({
         businessId: route.businessId, channelId: channel.id, providerMessageId: event.id,
         sender: event.sender, body: event.body, occurredAt: event.occurredAt,
-      }).onConflictDoNothing({ target: [whatsappInboundEvents.businessId, whatsappInboundEvents.channelId, whatsappInboundEvents.providerMessageId] });
+      }).onConflictDoNothing({ target: [whatsappInboundEvents.businessId, whatsappInboundEvents.channelId, whatsappInboundEvents.providerMessageId] })
+        .returning({ id: whatsappInboundEvents.id });
+      if (!stored || !route.agentId) continue;
+
+      const [agent] = await tx.select({
+        id: agents.id, version: agents.publishedVersion, generation: agents.accessGeneration,
+      }).from(agents).innerJoin(agentChannels, and(
+        eq(agentChannels.businessId, agents.businessId), eq(agentChannels.agentId, agents.id),
+        eq(agentChannels.channelId, channel.id),
+      )).innerJoin(agentConfigurations, and(eq(agentConfigurations.businessId, agents.businessId),
+        eq(agentConfigurations.agentId, agents.id), eq(agentConfigurations.version, agents.publishedVersion),
+      )).where(and(eq(agents.businessId, route.businessId), eq(agents.id, route.agentId), eq(agents.active, true)));
+      // Keep ingress durable while an assigned assistant is paused or unconfigured.
+      if (!agent?.version) continue;
+
+      const scope = { businessId: route.businessId, channelId: channel.id };
+      const [identity] = await tx.select({ customerId: customerIdentities.customerId }).from(customerIdentities)
+        .where(and(eq(customerIdentities.businessId, scope.businessId),
+          eq(customerIdentities.channelId, scope.channelId), eq(customerIdentities.externalCustomerId, event.sender)));
+      let customerId = identity?.customerId;
+      if (!customerId) {
+        const [customer] = await tx.insert(customers).values({
+          businessId: scope.businessId, name: "+" + event.sender,
+        }).returning({ id: customers.id });
+        customerId = customer.id;
+        await tx.insert(customerIdentities).values({ ...scope, customerId, externalCustomerId: event.sender });
+      }
+      const [open] = await tx.select({ id: conversations.id }).from(conversations)
+        .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.channelId, scope.channelId),
+          eq(conversations.customerId, customerId), eq(conversations.agentId, agent.id),
+          isNull(conversations.closedAt)))
+        .orderBy(desc(conversations.createdAt), desc(conversations.id)).limit(1);
+      const [thread] = open ? [open] : await tx.insert(conversations).values({
+        ...scope, customerId, agentId: agent.id, agentVersion: agent.version, needsHuman: true,
+      }).returning({ id: conversations.id });
+      await tx.insert(messages).values({
+        ...scope, conversationId: thread.id, externalMessageId: event.id, direction: "inbound",
+        body: event.body, occurredAt: event.occurredAt, accessGeneration: agent.generation,
+      });
     }
   });
 }

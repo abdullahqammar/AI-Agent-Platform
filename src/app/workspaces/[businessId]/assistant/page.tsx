@@ -43,7 +43,7 @@ async function Studio({ params, searchParams }: Props) {
       : [];
     const threads = agent
       ? await tx.execute(
-          sql`select c.id,c.agent_version,c.needs_human,c.test_mode,c.closed_at,u.name from conversations c join customers u on u.id=c.customer_id where c.agent_id=${agent} and c.agent_version is not null order by c.created_at desc`,
+          sql`select c.id,c.agent_version,c.needs_human,c.test_mode,c.closed_at,u.name,ch.provider from conversations c join customers u on u.id=c.customer_id join channel_connections ch on ch.business_id=c.business_id and ch.id=c.channel_id where c.agent_id=${agent} and c.agent_version is not null order by c.created_at desc`,
         )
       : [];
     const selected = threads.find((t) => t.id === thread);
@@ -72,7 +72,7 @@ async function Studio({ params, searchParams }: Props) {
   const hasWithdrawnSource = config.knowledge.some(({ shared }) =>
     shared && data.facts.some(fact => fact.key === shared.key && fact.cutoff >= shared.revision));
   const formAction = act.bind(null, businessId);
-  const staffAction = data.assignment && agent && thread ? respond.bind(null, businessId, agent, thread, String(data.assignment.id), randomUUID()) : undefined;
+  const staffAction = data.selected?.provider === "in-app" && data.assignment && agent && thread ? respond.bind(null, businessId, agent, thread, String(data.assignment.id), randomUUID()) : undefined;
   const fields = (
     <>
       {agent && <input type="hidden" name="agent" value={agent} />}
@@ -171,7 +171,9 @@ async function Studio({ params, searchParams }: Props) {
             </p>
           )}
           {query.staffNotice && <p role="alert">{query.staffNotice === "empty" ? "Enter a reply of up to 3,000 characters." : "The assignment changed. Check the queue before replying."}</p>}
-          {data.selected?.closed_at ? <p>Resolved by staff</p> : data.selected?.needs_human ? (
+          {data.selected?.closed_at ? <p>Resolved by staff</p> : data.selected?.provider === "whatsapp" ? (
+            <p>Reply from WhatsApp. <Link href={`/workspaces/${businessId}/inbox`}>Manage assignment</Link></p>
+          ) : data.selected?.needs_human ? (
             <>
               <p>Awaiting staff follow-up</p>
               {staffAction ? <>

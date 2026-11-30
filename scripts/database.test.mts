@@ -159,6 +159,34 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
       assert.equal(foreign.length, 0);
     });
 
+    await t.test("routed WhatsApp text creates one staff thread per sender across retries", async () => {
+      const phone = String(randomInt(100000000, 999999999));
+      const route = { businessId: a, accountId: "12345", phoneNumberId: phone, agentId: ownAgent };
+      const event = { ...route, id: "wamid.thread.1", sender: "1234567890", body: "Hello", occurredAt: new Date() };
+      await withTenant(request, permission, async ({ tx }) => {
+        const [channel] = await tx.insert(schema.channelConnections).values({
+          businessId: a, provider: "whatsapp", externalAccountId: phone,
+        }).returning({ id: schema.channelConnections.id });
+        await tx.insert(schema.agentChannels).values({ businessId: a, agentId: ownAgent, channelId: channel.id });
+        await tx.insert(schema.agentConfigurations).values({
+          businessId: a, agentId: ownAgent, version: 1, identity: "Test assistant", instructions: "Answer test questions",
+        });
+        await tx.update(schema.agents).set({ publishedVersion: 1, active: true }).where(eq(schema.agents.id, ownAgent));
+      });
+      await Promise.all([storeWhatsAppDelivery(client, [event], [route]),
+        storeWhatsAppDelivery(client, [event, { ...event, id: "wamid.thread.2" }], [route])]);
+      await withTenant(request, permission, async ({ tx }) => {
+        const threads = await tx.select().from(schema.conversations);
+        assert.equal(threads.length, 1);
+        assert.equal(threads[0].agentVersion, 1);
+        assert.equal(threads[0].needsHuman, true);
+        assert.equal((await tx.select().from(schema.customerIdentities)).length, 1);
+        const messages = await tx.select().from(schema.messages);
+        assert.equal(messages.length, 2);
+        assert.ok(messages.every(message => message.direction === "inbound" && message.conversationId === threads[0].id));
+      });
+    });
+
     await t.test("timezone validation rejects abbreviations", async () => {
       await assert.rejects(withTenant(request, permission, async ({ tx }) => {
         await tx.insert(schema.locations).values({ businessId: a, name: "Test location", timezone: "PST" });
@@ -170,6 +198,11 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         for (const business of businesses) {
           await tx`SELECT set_config('agentflow.business_id', ${business}, true)`;
           await tx`DELETE FROM whatsapp_inbound_events WHERE business_id = ${business}`;
+          await tx`DELETE FROM messages WHERE business_id = ${business}`;
+          await tx`DELETE FROM conversations WHERE business_id = ${business}`;
+          await tx`DELETE FROM customer_identities WHERE business_id = ${business}`;
+          await tx`DELETE FROM agent_channels WHERE business_id = ${business}`;
+          await tx`DELETE FROM agent_configurations WHERE business_id = ${business}`;
           await tx`DELETE FROM channel_connections WHERE business_id = ${business}`;
           await tx`DELETE FROM knowledge_documents WHERE id = ${otherCatalogue} AND business_id = ${business}`;
           await tx`DELETE FROM agents WHERE id = ${ownAgent} AND business_id = ${business}`;

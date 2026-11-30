@@ -13,12 +13,13 @@ async function Inbox({ params }: Props) {
   const { businessId } = await params;
   const { rows, received } = await asAssistantManager(businessId, async ({ tx, membershipId }) => {
     const rows = await tx.execute<{ id: string; agent_id: string; customer: string; assistant: string;
-      test_mode: boolean; assignment_id: string | null; membership_id: string | null; assignee: string | null; can_release: boolean }>(
-      sql`select c.id,c.agent_id,u.name as customer,a.name as assistant,c.test_mode,
+      test_mode: boolean; provider: string; assignment_id: string | null; membership_id: string | null; assignee: string | null; can_release: boolean }>(
+      sql`select c.id,c.agent_id,u.name as customer,a.name as assistant,c.test_mode,ch.provider,
         assignment.id as assignment_id,assignment.membership_id,staff.display_name as assignee,
         (assignment.membership_id=${membershipId} or r.name='Owner') as can_release
         from conversations c
         join customers u on u.business_id=c.business_id and u.id=c.customer_id
+        join channel_connections ch on ch.business_id=c.business_id and ch.id=c.channel_id
         join agents a on a.business_id=c.business_id and a.id=c.agent_id
         join business_memberships me on me.business_id=c.business_id and me.id=${membershipId}
         join roles r on r.business_id=me.business_id and r.id=me.role_id
@@ -47,7 +48,7 @@ async function Inbox({ params }: Props) {
     {rows.length === 0 && <p>No conversations awaiting staff.</p>}
     {rows.map(row => <section key={row.id}>
       <h2><Link href={`/workspaces/${businessId}/assistant?agent=${row.agent_id}&thread=${row.id}`}>{row.customer}</Link></h2>
-      <p>{row.assistant} · {row.test_mode ? "Test conversation" : "Published conversation"}</p>
+      <p>{row.assistant} · {row.provider === "whatsapp" ? "WhatsApp" : row.test_mode ? "Test conversation" : "Published conversation"}</p>
       <p>{row.membership_id ? "Assigned to " + (row.assignee ?? "a workspace member") : "Unassigned"}</p>
       <form action={assign.bind(null, businessId, row.id)}>
         {row.assignment_id && <input type="hidden" name="assignment" value={row.assignment_id} />}
