@@ -139,4 +139,4 @@ Start and verify local PostgreSQL before starting the app. In the managed AgentF
 
 ## Managed onboarding
 
-Platform admins can provision a workspace for a registered customer by redeeming a short-lived setup code from that customer's signed-in account and confirming its email. The customer becomes the workspace owner and the operator retains platform access only. This flow does not activate a WhatsApp channel or provision paid services.
+Platform admins can provision a workspace for a registered customer by redeeming a short-lived setup code from that customer's signed-in account and confirming its email. The customer becomes the workspace owner and the operator retains platform access only. The managed register shows setup drafts and configured channel routes with published assistants. It counts credential references, while live credential validity remains unverified. This flow does not activate a WhatsApp channel or provision paid services.

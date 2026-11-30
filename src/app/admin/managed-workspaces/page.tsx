@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { isPlatformAdmin } from "@/lib/platform-identity";
+import { getConnection } from "@/db/connection";
+import { configuredRoutes } from "@/lib/whatsapp/delivery";
 import { verifiedSession } from "@/lib/workspace";
 import { provisionManagedWorkspace } from "./actions";
 
@@ -9,7 +10,34 @@ type Props = PageProps<"/admin/managed-workspaces">;
 
 async function ManagedWorkspaces({ searchParams }: Props) {
   const session = await verifiedSession();
-  if (!session || !await isPlatformAdmin(session.user.id)) notFound();
+  if (!session) notFound();
+  const routes = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES);
+  const workspaces = await getConnection().begin(async tx => {
+    const [admin] = await tx`select 1 from platform_admins where user_id=${session.user.id}`;
+    if (!admin) return null;
+    const provisioned = await tx<{ business_id: string; created_date: string }[]>`
+      select business_id,to_char(created_at at time zone 'UTC','YYYY-MM-DD') as created_date from managed_workspace_provisions
+      order by created_at desc,business_id limit 25`;
+    const rows = [];
+    for (const provision of provisioned) {
+      const businessId = provision.business_id;
+      await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
+      const [workspace] = await tx<{ name: string; has_draft: boolean }[]>`
+        select name,whatsapp_setup is not null as has_draft from businesses where id=${businessId}`;
+      const channels = await tx<{ phone: string; credential_ref_set: boolean; published_agent_ids: string[] }[]>`
+        select ch.external_account_id as phone,ch.credential_ref is not null as credential_ref_set,
+          array(select a.id::text from agent_channels ac join agents a on a.business_id=ac.business_id and a.id=ac.agent_id
+            where ac.business_id=ch.business_id and ac.channel_id=ch.id and a.active and a.published_version is not null) as published_agent_ids
+        from channel_connections ch where ch.business_id=${businessId} and ch.provider='whatsapp'`;
+      const matched = channels.filter(channel => routes.some(route => route.businessId === businessId &&
+        route.phoneNumberId === channel.phone && route.agentId && channel.published_agent_ids.includes(route.agentId)));
+      rows.push({ businessId, createdDate: provision.created_date, name: workspace?.name ?? "Workspace unavailable",
+        hasDraft: workspace?.has_draft ?? false, routeCount: matched.length,
+        credentialCount: matched.filter(channel => channel.credential_ref_set).length });
+    }
+    return rows;
+  });
+  if (!workspaces) notFound();
   const { result } = await searchParams;
   return <main className="assistant-studio">
     <Link href="/workspaces">Your workspaces</Link>
@@ -29,6 +57,21 @@ async function ManagedWorkspaces({ searchParams }: Props) {
         <label>Address <span className="optional">(optional)</span><input name="address" maxLength={500} /></label>
         <button>Create managed workspace</button>
       </form>
+    </section>
+    <section aria-labelledby="managed-register">
+      <h2 id="managed-register">Recent managed workspaces</h2>
+      {workspaces.length === 0 ? <p>No managed workspaces have been provisioned yet.</p> : (
+        <ul className="whatsapp-received-list">
+          {workspaces.map(workspace => <li key={workspace.businessId}>
+            <strong>{workspace.name}</strong>
+            <time dateTime={workspace.createdDate}>{workspace.createdDate} UTC</time>
+            <p>{workspace.routeCount > 0
+              ? `${workspace.routeCount} configured routes with published assistants · ${workspace.credentialCount} credential references present`
+              : workspace.hasDraft ? "WhatsApp setup draft saved · routing pending" : "WhatsApp setup pending"}</p>
+            <details><summary>Workspace ID</summary><code>{workspace.businessId}</code></details>
+          </li>)}
+        </ul>
+      )}
     </section>
   </main>;
 }

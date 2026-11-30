@@ -1,6 +1,6 @@
 # Implementation sequence
 
-The full capability inventory and release requirements are in section 6 of the master product blueprint.
+The full capability inventory is in section 6 of the master product blueprint. Track status, dependencies, acceptance evidence, launch blockers and Owner decisions in the [master completion register](AGENTFLOW_MASTER_COMPLETION_REGISTER.md).
 
 ## First MVP release
 
