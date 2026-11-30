@@ -116,6 +116,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
                 <button>Register WhatsApp channel</button>
               </form>
             )}
+            {workspace.available && <Link href={`/admin/managed-workspaces/${workspace.businessId}/audit`}>WhatsApp audit history</Link>}
             <details><summary>Workspace ID</summary><code>{workspace.businessId}</code></details>
           </li>)}
         </ul>

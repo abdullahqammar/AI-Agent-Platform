@@ -1,3 +1,4 @@
+import { readManagedWhatsAppAudit } from "../src/db/managed-whatsapp-audit.ts";
 import { readUncertainWhatsAppCosts } from "../src/db/whatsapp-cost-reconciliation.ts";
 import { readWhatsAppOperations } from "../src/db/whatsapp-operations.ts";
 import { purgeExpiredCustomerPreferences } from "../src/db/customer-preference-retention.ts";
@@ -529,9 +530,11 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           const pending = await tx.select().from(schema.whatsappOutbox).where(inArray(schema.whatsappOutbox.messageId, jobs));
           assert.ok(pending.length === 2 && pending.every(row => row.state === "blocked"));
         });
-        const records = await client`select suspended from managed_workspace_service_events where business_id=${a}
-          and actor_subject=${actor} order by created_at`;
-        assert.deepEqual(records.map(row => row.suspended), [true, false]);
+        assert.equal(await readManagedWhatsAppAudit(client, subject, a), null);
+        assert.equal(await readManagedWhatsAppAudit(client, actor, b), null);
+        const audit = await readManagedWhatsAppAudit(client, actor, a);
+        assert.deepEqual(audit?.events.map(event => event.action), ["resumed", "paused"]);
+        assert.ok(audit?.events.every(event => event.operator === actor && event.occurred_at.endsWith("Z")));
       } finally {
         await client`delete from managed_workspace_service_events where business_id=${a} and actor_subject=${actor}`;
         await client`delete from managed_workspace_provisions where business_id=${a} and admin_subject=${actor}`;
@@ -602,6 +605,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           registerManagedWhatsAppChannel(client, actor, a, [route])]);
         assert.deepEqual(results.sort(), ["already-registered", "registered"]);
         const records = await client`select id from managed_whatsapp_registration_events where business_id=${a} and actor_subject=${actor}`;
+        assert.deepEqual((await readManagedWhatsAppAudit(client, actor, a))?.events.map(event => event.action), ["registered"]);
         assert.equal(records.length, 1);
         await withTenant(request, permission, async ({ tx }) => {
           const [channel] = await tx.select().from(schema.channelConnections)
