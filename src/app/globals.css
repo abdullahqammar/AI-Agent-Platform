@@ -193,3 +193,8 @@ nav a,nav > span { display: flex; align-items: center; gap: 11px; padding: 10px 
 .workspace-main header, .channel-card, .locations article { background: #f7f9fc; }
 .whatsapp-launch { background: #dcece6; border-color: #a9cbbf; }
 .channel-icon { background: #c7e4d8; color: #13583f; }
+
+.whatsapp-received-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.whatsapp-received-list li { display: flex; flex-wrap: wrap; gap: 4px 12px; border-top: 1px solid #cdd6e0; padding: 12px 0; }
+.whatsapp-received-list time { color: #546277; font-size: 0.875rem; }
+.whatsapp-received-list p { flex-basis: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }

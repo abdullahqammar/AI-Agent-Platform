@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { TenantAccessDenied } from "@/db";
+import { whatsappInboundEvents } from "@/db/schema";
 import { asAssistantManager } from "../assistant/store";
 import { assign } from "./actions";
 
@@ -10,8 +11,8 @@ type Props = PageProps<"/workspaces/[businessId]/inbox">;
 
 async function Inbox({ params }: Props) {
   const { businessId } = await params;
-  const rows = await asAssistantManager(businessId, ({ tx, membershipId }) =>
-    tx.execute<{ id: string; agent_id: string; customer: string; assistant: string;
+  const { rows, received } = await asAssistantManager(businessId, async ({ tx, membershipId }) => {
+    const rows = await tx.execute<{ id: string; agent_id: string; customer: string; assistant: string;
       test_mode: boolean; assignment_id: string | null; membership_id: string | null; assignee: string | null; can_release: boolean }>(
       sql`select c.id,c.agent_id,u.name as customer,a.name as assistant,c.test_mode,
         assignment.id as assignment_id,assignment.membership_id,staff.display_name as assignee,
@@ -25,8 +26,18 @@ async function Inbox({ params }: Props) {
           and assignment.conversation_id=c.id and assignment.ended_at is null
         left join business_memberships staff on staff.business_id=c.business_id and staff.id=assignment.membership_id
         where c.business_id=${businessId} and c.needs_human and c.agent_version is not null
-        order by c.created_at,c.id`)
-  ).catch(error => {
+        order by c.created_at,c.id`);
+    const received = await tx.select({
+      id: whatsappInboundEvents.id,
+      sender: whatsappInboundEvents.sender,
+      body: whatsappInboundEvents.body,
+      occurredAt: whatsappInboundEvents.occurredAt,
+    }).from(whatsappInboundEvents)
+      .where(eq(whatsappInboundEvents.businessId, businessId))
+      .orderBy(desc(whatsappInboundEvents.occurredAt), desc(whatsappInboundEvents.id))
+      .limit(25);
+    return { rows, received };
+  }).catch(error => {
     if (error instanceof TenantAccessDenied) notFound();
     throw error;
   });
@@ -45,6 +56,25 @@ async function Inbox({ params }: Props) {
           : <button name="action" value="claim">Assign to me</button>}
       </form>
     </section>)}
+    <section aria-labelledby="whatsapp-received">
+      <h2 id="whatsapp-received">Received WhatsApp messages</h2>
+      {received.length === 0 ? <p>No WhatsApp messages received yet.</p> : (
+        <>
+          <p>Showing up to 25 messages. Reply from WhatsApp for now.</p>
+          <ul className="whatsapp-received-list">
+            {received.map(message => (
+              <li key={message.id}>
+                <strong>+{message.sender}</strong>
+                <time dateTime={message.occurredAt.toISOString()}>
+                  {message.occurredAt.toISOString().slice(0, 16).replace("T", " ")} UTC
+                </time>
+                <p>{message.body}</p>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
   </main>;
 }
 
