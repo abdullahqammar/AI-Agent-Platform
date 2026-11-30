@@ -19,7 +19,7 @@ async function Operations() {
   if (!rows) notFound();
 
   return <main className="assistant-studio">
-    <Link href="/workspaces">Your workspaces</Link>
+    <Link href="/admin">Platform administration</Link>
     <h1>WhatsApp operations</h1>
     <p>Queue and lease status across workspaces with configured WhatsApp routes.</p>
     <p>Worker heartbeat and live provider health are unavailable here.</p>
@@ -33,6 +33,7 @@ async function Operations() {
           <dt>Oldest queued reply</dt><dd>{utc.format(row.oldest_queued_ms)} UTC</dd>
         </>}
         <dt>Uncertain deliveries</dt><dd>{row.uncertain_delivery}</dd>
+        <dt>Blocked replies queued in the past 24 hours</dt><dd>{row.recent_blocked_replies}</dd>
         <dt>Active AI generation leases</dt><dd>{row.running}</dd>
         <dt>Expired AI generation leases</dt><dd>{row.expired}</dd>
       </dl>

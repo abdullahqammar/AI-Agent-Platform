@@ -7,6 +7,7 @@ type Operations = {
   queued: number;
   oldest_queued_ms: number | null;
   uncertain_delivery: number;
+  recent_blocked_replies: number;
   running: number;
   expired: number;
 };
@@ -25,7 +26,7 @@ export function readWhatsAppOperations(
       await tx`select set_config('agentflow.business_id', ${workspaceId}, true)`;
       const [row] = await tx<Operations[]>`
         select b.id as workspace_id, b.name, b.whatsapp_suspended, outbound.*,
-          generation.*
+          recent_blocked.recent_blocked_replies, generation.*
         from businesses b
         cross join lateral (
           select count(*) filter (where state='queued')::int as queued,
@@ -33,6 +34,11 @@ export function readWhatsAppOperations(
             count(*) filter (where state='uncertain')::int as uncertain_delivery
           from whatsapp_outbox where business_id=b.id and state in ('queued','uncertain')
         ) outbound
+        cross join lateral (
+          select count(*)::int as recent_blocked_replies
+          from whatsapp_outbox where business_id=b.id and state='blocked'
+            and created_at>=now()-interval '24 hours'
+        ) recent_blocked
         cross join lateral (
           select count(*) filter (where lease_until>now())::int as running,
             count(*) filter (where lease_until<=now())::int as expired

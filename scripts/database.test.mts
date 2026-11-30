@@ -598,6 +598,10 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           const pending = await tx.select().from(schema.whatsappOutbox).where(inArray(schema.whatsappOutbox.messageId, jobs));
           assert.ok(pending.length === 2 && pending.every(row => row.state === "blocked"));
         });
+        const afterPause = (await readWhatsAppOperations(client, actor, [a, b]))!;
+        assert.equal(afterPause.find(row => row.workspace_id === a)?.recent_blocked_replies,
+          baseline.recent_blocked_replies + baseline.queued + 2);
+        assert.equal(afterPause.find(row => row.workspace_id === b)?.recent_blocked_replies, 0);
         assert.equal(await readManagedWhatsAppAudit(client, subject, a), null);
         assert.equal(await readManagedWhatsAppAudit(client, actor, b), null);
         const audit = await readManagedWhatsAppAudit(client, actor, a);
