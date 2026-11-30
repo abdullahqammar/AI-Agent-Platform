@@ -23,12 +23,14 @@ async function Setup({ params, searchParams }: Props) {
         and ${agents.active} and ${agents.publishedVersion} is not null)`,
     })
       .from(businesses).where(eq(businesses.id, businessId));
-    const channels = await tx.execute<{ id: string; phone: string; stored: boolean; encrypted: boolean; referenced: boolean; assigned_agents: string[] }>(sql`
+    const channels = await tx.execute<{ id: string; phone: string; stored: boolean; encrypted: boolean; referenced: boolean; assigned_agents: string[]; inbound_recorded: boolean }>(sql`
       select c.id,c.external_account_id as phone,s.channel_id is not null as stored,
         s.encrypted_key is not null as encrypted,c.credential_ref is not null as referenced,
         array(select a.id::text from agent_channels ac
           join agents a on a.business_id=ac.business_id and a.id=ac.agent_id
-          where ac.business_id=c.business_id and ac.channel_id=c.id and a.active and a.published_version is not null) as assigned_agents
+          where ac.business_id=c.business_id and ac.channel_id=c.id and a.active and a.published_version is not null) as assigned_agents,
+        exists (select 1 from whatsapp_inbound_events e
+          where e.business_id=c.business_id and e.channel_id=c.id) as inbound_recorded
       from channel_connections c left join whatsapp_channel_credentials s
         on s.business_id=c.business_id and s.channel_id=c.id
       where c.business_id=${businessId} and c.provider='whatsapp' order by c.created_at,c.id`);
@@ -85,7 +87,12 @@ async function Setup({ params, searchParams }: Props) {
             <li aria-current={!business.draft ? "step" : undefined}><MessageCircle size={18} aria-hidden="true" /><p><strong>{business.draft ? "Account details saved" : "Add account details"}</strong><span>{business.draft ? "Draft saved for onboarding." : "Enter your account details to start setup."}</span></p></li>
             {business.draft && <li aria-current="step">
               <Link2 size={18} aria-hidden="true" />
-              <p><strong>{connection}</strong><span>Live delivery verification is separate.</span></p>
+              <p><strong>{connection}</strong>
+                {routedChannel && <span>{routedChannel.inbound_recorded
+                  ? "Inbound message recorded for this number."
+                  : "No inbound message recorded for this number yet."}</span>}
+                <span>Live outbound delivery verification is separate.</span>
+              </p>
             </li>}
           </ol>
         </aside>
