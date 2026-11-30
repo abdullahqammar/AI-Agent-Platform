@@ -561,6 +561,14 @@ export const managedWorkspaceServiceEvents = pgTable("managed_workspace_service_
   createdAt: createdAt(),
 }, (t) => [index().on(t.businessId, t.createdAt)]);
 
+export const managedWhatsAppRegistrationEvents = pgTable("managed_whatsapp_registration_events", {
+  id: id(),
+  businessId: uuid("business_id").notNull().references(() => managedWorkspaceProvisions.businessId),
+  channelId: uuid("channel_id").notNull(),
+  actorSubject: text("actor_subject").notNull(),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.businessId, t.createdAt)]);
+
 export const siteIdentityImages = pgTable("site_identity_images", {
   digest: text("digest").primaryKey(),
   png: text("png").notNull(),

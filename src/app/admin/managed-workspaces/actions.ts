@@ -4,6 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { getConnection } from "@/db/connection";
 import { setManagedWhatsAppSuspension } from "@/db/managed-whatsapp-service";
+import { registerManagedWhatsAppChannel } from "@/db/managed-whatsapp-channel";
+import { configuredRoutes } from "@/lib/whatsapp/delivery";
 import { onboarding } from "@/lib/validation";
 import { verifyManagedSetupCode } from "@/lib/managed-setup-code";
 import { verifiedSession, workspaceStore } from "@/lib/workspace";
@@ -31,6 +33,16 @@ export async function changeManagedWhatsAppService(businessId: string, form: For
   if (!session || !z.uuid().safeParse(businessId).success) notFound();
   const action = z.enum(["pause", "resume"]).parse(form.get("action"));
   const result = await setManagedWhatsAppSuspension(getConnection(), session.user.id, businessId, action === "pause");
+  if (result === "denied" || result === "unavailable") notFound();
+  redirect("/admin/managed-workspaces?result=" + result);
+}
+
+export async function registerWhatsAppChannel(businessId: string) {
+  const session = await verifiedSession();
+  if (!session || !z.uuid().safeParse(businessId).success) notFound();
+  const result = await registerManagedWhatsAppChannel(
+    getConnection(), session.user.id, businessId, configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES),
+  );
   if (result === "denied" || result === "unavailable") notFound();
   redirect("/admin/managed-workspaces?result=" + result);
 }

@@ -7,6 +7,7 @@ import { eq, inArray } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { createConnection } from "../src/db/connection.ts";
 import * as schema from "../src/db/schema.ts";
+import { registerManagedWhatsAppChannel } from "../src/db/managed-whatsapp-channel.ts";
 import { setManagedWhatsAppSuspension } from "../src/db/managed-whatsapp-service.ts";
 import { runWhatsAppCycle } from "../src/db/whatsapp-worker.ts";
 import { prepareWhatsAppReply } from "../src/db/whatsapp-automation.ts";
@@ -498,6 +499,40 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           if (value === undefined) delete process.env[key];
           else process.env[key] = value;
         }
+      }
+    });
+
+    await t.test("managed registration requires matching ownership evidence and is idempotent", async () => {
+      const actor = randomUUID();
+      const phoneNumberId = String(randomInt(100000000, 999999999));
+      const route = { businessId: a, accountId: "12345", phoneNumberId, agentId: ownAgent };
+      await client`insert into "user"(id,name,email) values(${actor},'Synthetic operator',${actor + "@example.test"})`;
+      try {
+        await client`insert into platform_admins(user_id) values(${actor})`;
+        await client`insert into managed_workspace_provisions(request_id,business_id,owner_subject,admin_subject)
+          values(${randomUUID()},${a},${subject},${actor})`;
+        assert.equal(await registerManagedWhatsAppChannel(client, subject, a, [route]), "denied");
+        assert.equal(await registerManagedWhatsAppChannel(client, actor, a, [route]), "route-required");
+        await withTenant(request, permission, ({ tx }) => tx.update(schema.businesses)
+          .set({ whatsappSetup: { accountId: route.accountId, phoneNumberId } }).where(eq(schema.businesses.id, a)));
+        assert.equal(await registerManagedWhatsAppChannel(client, actor, a, [{ ...route, accountId: "54321" }]), "route-required");
+        assert.equal(await registerManagedWhatsAppChannel(client, actor, a, [{ ...route, agentId: randomUUID() }]), "assistant-required");
+        const results = await Promise.all([registerManagedWhatsAppChannel(client, actor, a, [route]),
+          registerManagedWhatsAppChannel(client, actor, a, [route])]);
+        assert.deepEqual(results.sort(), ["already-registered", "registered"]);
+        const records = await client`select id from managed_whatsapp_registration_events where business_id=${a} and actor_subject=${actor}`;
+        assert.equal(records.length, 1);
+        await withTenant(request, permission, async ({ tx }) => {
+          const [channel] = await tx.select().from(schema.channelConnections)
+            .where(eq(schema.channelConnections.externalAccountId, phoneNumberId));
+          assert.equal(channel.credentialRef, null);
+          const assignments = await tx.select().from(schema.agentChannels).where(eq(schema.agentChannels.channelId, channel.id));
+          assert.deepEqual(assignments.map(row => row.agentId), [ownAgent]);
+        });
+      } finally {
+        await client`delete from managed_whatsapp_registration_events where business_id=${a} and actor_subject=${actor}`;
+        await client`delete from managed_workspace_provisions where business_id=${a} and admin_subject=${actor}`;
+        await client`delete from "user" where id=${actor}`;
       }
     });
 

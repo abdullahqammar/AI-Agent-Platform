@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { getConnection } from "@/db/connection";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
 import { verifiedSession } from "@/lib/workspace";
-import { changeManagedWhatsAppService, provisionManagedWorkspace } from "./actions";
+import { changeManagedWhatsAppService, provisionManagedWorkspace, registerWhatsAppChannel } from "./actions";
 
 type Props = PageProps<"/admin/managed-workspaces">;
 
@@ -22,8 +22,8 @@ async function ManagedWorkspaces({ searchParams }: Props) {
     for (const provision of provisioned) {
       const businessId = provision.business_id;
       await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
-      const [workspace] = await tx<{ name: string; has_draft: boolean; suspended: boolean }[]>`
-        select name,whatsapp_setup is not null as has_draft,whatsapp_suspended as suspended from businesses where id=${businessId}`;
+      const [workspace] = await tx<{ name: string; draft: { accountId: string; phoneNumberId: string } | null; suspended: boolean }[]>`
+        select name,whatsapp_setup as draft,whatsapp_suspended as suspended from businesses where id=${businessId}`;
       const channels = await tx<{ phone: string; credential_ref_set: boolean; published_agent_ids: string[] }[]>`
         select ch.external_account_id as phone,ch.credential_ref is not null as credential_ref_set,
           array(select a.id::text from agent_channels ac join agents a on a.business_id=ac.business_id and a.id=ac.agent_id
@@ -33,7 +33,10 @@ async function ManagedWorkspaces({ searchParams }: Props) {
         route.phoneNumberId === channel.phone && route.agentId && channel.published_agent_ids.includes(route.agentId)));
       rows.push({ businessId, createdDate: provision.created_date, name: workspace?.name ?? "Workspace unavailable",
         available: Boolean(workspace), suspended: workspace?.suspended ?? false,
-        hasDraft: workspace?.has_draft ?? false, routeCount: matched.length,
+        hasDraft: Boolean(workspace?.draft), routeCount: matched.length,
+        canRegister: routes.some(route => route.businessId === businessId && route.agentId &&
+          route.phoneNumberId === workspace?.draft?.phoneNumberId && route.accountId === workspace?.draft?.accountId &&
+          !matched.some(channel => channel.phone === route.phoneNumberId)),
         credentialCount: matched.filter(channel => channel.credential_ref_set).length });
     }
     return rows;
@@ -49,6 +52,11 @@ async function ManagedWorkspaces({ searchParams }: Props) {
     {result === "invalid" && <p role="alert">Check the workspace details, the customer’s email, and whether their code is still valid.</p>}
     {result === "suspended" && <p role="status">WhatsApp service paused. Queued replies were blocked.</p>}
     {result === "resumed" && <p role="status">WhatsApp service resumed. Previously blocked replies stay blocked.</p>}
+    {result === "registered" && <p role="status">WhatsApp channel registered. Live verification is still pending.</p>}
+    {result === "already-registered" && <p role="status">This WhatsApp channel is already registered.</p>}
+    {result === "route-required" && <p role="alert">The customer’s setup draft must match a platform-authorized route.</p>}
+    {result === "assistant-required" && <p role="alert">Publish and enable the assistant assigned to this route before registering it.</p>}
+    {result === "channel-unavailable" && <p role="alert">This number is unavailable for registration.</p>}
     <div className="managed-console-grid">
     <section aria-labelledby="provision-workspace">
       <h2 id="provision-workspace">Provision customer workspace</h2>
@@ -78,6 +86,11 @@ async function ManagedWorkspaces({ searchParams }: Props) {
                 <button name="action" value={workspace.suspended ? "resume" : "pause"}>
                   {workspace.suspended ? "Resume WhatsApp" : "Pause WhatsApp"}
                 </button>
+              </form>
+            )}
+            {workspace.canRegister && (
+              <form action={registerWhatsAppChannel.bind(null, workspace.businessId)}>
+                <button>Register WhatsApp channel</button>
               </form>
             )}
             <details><summary>Workspace ID</summary><code>{workspace.businessId}</code></details>
