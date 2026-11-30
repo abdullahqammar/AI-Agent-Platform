@@ -290,6 +290,25 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.deepEqual(await checkWhatsAppWorkerRoutes(client, [
           route, { ...route, businessId: b }, { ...route, phoneNumberId: "99999" },
         ]), { ready: 1, unmatched: 2 });
+        const locked = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const lock = client.begin(async tx => {
+          await tx`lock table public.whatsapp_outbox in access exclusive mode`;
+          locked.resolve();
+          await release.promise;
+        });
+        try {
+          await Promise.race([locked.promise, lock]);
+          const result = await Promise.race([
+            runWhatsAppCycle(client, [route], {}),
+            new Promise<null>(resolve => setTimeout(() => resolve(null), 8000).unref()),
+          ]);
+          assert.equal(result?.failedRoutes, 1);
+        } finally {
+          release.resolve();
+          await lock;
+        }
+        assert.equal((await runWhatsAppCycle(client, [route], {})).failedRoutes, 0);
         await storeWhatsAppDelivery(client, [event], [route]);
         const source = await withTenant(request, permission, async ({ tx }) => {
           const [message] = await tx.select().from(schema.messages).where(eq(schema.messages.externalMessageId, event.id));

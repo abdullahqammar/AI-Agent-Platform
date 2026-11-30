@@ -9,7 +9,8 @@ type Dispatch = Parameters<typeof dispatchWhatsAppReply>[3];
 
 async function candidates(client: Client, route: WhatsAppRoute, generate: boolean) {
   return client.begin(async tx => {
-    await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
+    await tx`select set_config('agentflow.business_id', ${route.businessId}, true),
+      set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
     const expired = await tx`
       select attempt.source_message_id,c.id as thread
       from whatsapp_ai_attempts attempt
