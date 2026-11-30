@@ -2,13 +2,14 @@
 import { sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { enforceManagedModel } from "@/lib/assistant/managed-model";
 import { featureAvailable } from "@/lib/feature-availability";
 import { assistantConfig, modelCatalog } from "@/lib/assistant/config";
 import { generateAnswer, LocalProviderError, ProviderCreditsExhausted } from "@/lib/assistant/provider";
 import { messages } from "@/db/schema";
 import type { CatalogueMatch } from "@/lib/assistant/catalogue";
 import { assignableFacts } from "../knowledge/library";
-import { asAssistantManager, localInferencePreference } from "./store";
+import { asAssistantManager, localInferencePreference, usesManagedModel } from "./store";
 
 export async function act(business: string, form: FormData) {
   const action = z
@@ -29,9 +30,10 @@ export async function act(business: string, form: FormData) {
       : [];
     if (agent && !current) throw Error("Agent unavailable");
     if (action === "save") {
-      const config = assistantConfig.parse(
-        JSON.parse(z.string().max(950000).parse(form.get("config"))),
-      );
+      const managed = await usesManagedModel(tx, business);
+      const config = assistantConfig.parse(enforceManagedModel(
+        JSON.parse(z.string().max(950000).parse(form.get("config"))), managed,
+      ));
       const selected = config.knowledge.flatMap(source => source.shared ? [source.shared.id] : []);
       if (selected.length) {
         const facts = await assignableFacts(tx, business, selected);
@@ -74,7 +76,7 @@ export async function act(business: string, form: FormData) {
       sql`select settings from agent_configurations where agent_id=${agent} and version=${version}`,
     );
     if (!row) throw Error("Version unavailable");
-    const config = action === "disable" || action === "handoff" ? null : assistantConfig.parse(row.settings);
+    const config = action === "disable" || action === "handoff" ? null : assistantConfig.parse(enforceManagedModel(row.settings, await usesManagedModel(tx, business)));
     if (action === "publish" || action === "disable") {
       if (action === "publish" && config) {
         const ids = config.knowledge.flatMap(source => source.shared ? [source.shared.id] : []);

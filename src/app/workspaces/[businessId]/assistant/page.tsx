@@ -11,7 +11,8 @@ import { TenantAccessDenied } from "@/db";
 import { approvedModel, assistantConfig, businessTemplate, modelCatalog, usesRetiredModel } from "@/lib/assistant/config";
 import { act } from "./actions";
 import { Editor, SendMessage } from "./editor";
-import { asAssistantManager } from "./store";
+import { enforceManagedModel } from "@/lib/assistant/managed-model";
+import { asAssistantManager, usesManagedModel } from "./store";
 
 const measuredUsage = z.object({
   model: approvedModel,
@@ -59,7 +60,7 @@ async function Studio({ params, searchParams }: Props) {
     const [assignment] = selected?.needs_human ? await tx.execute(sql`select id from conversation_assignments
       where business_id=${businessId} and conversation_id=${thread} and membership_id=${membershipId} and ended_at is null`) : [];
     const facts = await latestFacts(tx, businessId);
-    return { agents, versions, threads, selected, messages, assignment, facts };
+    return { agents, versions, threads, selected, messages, assignment, facts, managed: await usesManagedModel(tx, businessId) };
   }).catch((error) => {
     if (error instanceof TenantAccessDenied) notFound();
     throw error;
@@ -71,8 +72,8 @@ async function Studio({ params, searchParams }: Props) {
     ) ?? data.versions[0];
   if ((agent && !current) || (thread && !data.selected)) notFound();
   const settings = row?.settings;
-  const retired = usesRetiredModel(settings);
-  const config = row ? assistantConfig.parse(retired ? { ...settings, model: "qwen2.5:7b" } : settings) : businessTemplate;
+  const retired = !data.managed && usesRetiredModel(settings);
+  const config = assistantConfig.parse(enforceManagedModel(row ? (retired ? { ...settings, model: "qwen2.5:7b" } : settings) : businessTemplate, data.managed));
   const hasWithdrawnSource = config.knowledge.some(({ shared }) =>
     shared && data.facts.some(fact => fact.key === shared.key && fact.cutoff >= shared.revision));
   const formAction = act.bind(null, businessId);
@@ -106,7 +107,7 @@ async function Studio({ params, searchParams }: Props) {
           {current.published_version ? `${current.active ? "Enabled" : "Disabled"} · Published version ${current.published_version}` : "Draft · Ready for testing"}
         </p>
       )}
-      {agent && <p className="version-model">Version {Number(row.version)} · {retired ? "Qwen2.5 3B (retired)" : modelCatalog[config.model].label}</p>}
+      {agent && <p className="version-model">Version {Number(row.version)} · {data.managed ? "Platform-managed AI" : retired ? "Qwen2.5 3B (retired)" : modelCatalog[config.model].label}</p>}
       {thread && (
         <section className="chat-panel">
           <h2>Conversation with {String(data.selected?.name)}</h2>
@@ -227,7 +228,7 @@ async function Studio({ params, searchParams }: Props) {
       <form action={formAction}>
         {fields}
         {retired && <p>This version used Qwen2.5 3B. Choose an available model, save a new draft and test it before publishing.</p>}
-        <Editor key={String(agent) + String(row?.version)} initial={config} facts={data.facts} businessId={businessId} />
+        <Editor key={String(agent) + String(row?.version)} initial={config} facts={data.facts} businessId={businessId} managedModel={data.managed} />
       </form>
       </details>
       {agent && <>

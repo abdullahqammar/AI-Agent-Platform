@@ -52,3 +52,10 @@ export async function localInferencePreference(tx: Context["tx"], businessId: st
   if (!workspace) throw new TenantAccessDenied();
   return workspace.local_inference_enabled;
 }
+
+export async function usesManagedModel(tx: Context["tx"], businessId: string) {
+  const [retained] = await tx.execute<{ managed: boolean }>(
+    sql`select exists (select 1 from managed_workspace_provisions where business_id=${businessId}) as managed`,
+  );
+  return retained.managed;
+}

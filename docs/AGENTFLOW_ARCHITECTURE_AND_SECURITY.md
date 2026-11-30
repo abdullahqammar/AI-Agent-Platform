@@ -159,3 +159,8 @@ Platform admins can see rates, token totals, estimates and held reservations for
 A signed-in customer can generate a 15-minute setup code for one workspace. The code is a domain-separated HMAC over a subject, random nonce and expiry. It authorizes workspace provisioning through an authenticated platform admin. The operator confirms the customer's account email independently. The current flow proves signed-in account control and does not verify mailbox ownership.
 
 The provisioning transaction locks the platform-admin record and code nonce, matches the code subject to the registered email, and reuses the existing workspace creation primitive. It records the operator and intended owner in a platform provisioning register and records a managed-creation event in the workspace. Only the matched customer gains an Owner membership. Code replay cannot create another workspace. Scope for verified channel activation, suspension and secure offboarding remains open.
+
+
+## Managed Customer AI model policy
+
+Managed workspaces use the centrally selected approved hosted model. The assistant editor and Team page omit local model controls. Server-side draft saves, in-app execution, WhatsApp generation and the local model diagnostic enforce the managed boundary. `AGENTFLOW_MANAGED_AI_MODEL` can name an approved hosted model from the shared registry. An invalid setting fails closed. The existing local model tools remain available in non-managed development workspaces under their feature controls. Provider secrets remain server-side. Super Admin provider management and hosted policy rollout still require implementation and acceptance.

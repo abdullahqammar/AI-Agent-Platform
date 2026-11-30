@@ -5,7 +5,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { invitationRole, resolveRole, tokenDigest } from "@/db/invitations";
-import { withWorkspaceRoles } from "../assistant/store";
+import { TenantAccessDenied } from "@/db";
+import { usesManagedModel, withWorkspaceRoles } from "../assistant/store";
 
 export async function invite(
   business: string,
@@ -101,6 +102,7 @@ export async function changeTeam(business: string, form: FormData) {
 export async function setLocalInferencePreference(business: string, form: FormData) {
   const enabled = z.enum(["enabled", "disabled"]).parse(form.get("preference")) === "enabled";
   await withWorkspaceRoles(business, ["Owner"], async ({ tx, membershipId }) => {
+    if (await usesManagedModel(tx, business)) throw new TenantAccessDenied();
     const changed = await tx.execute(sql`update businesses set local_inference_enabled=${enabled}
       where id=${business} and local_inference_enabled is distinct from ${enabled} returning id`);
     if (changed.length) {

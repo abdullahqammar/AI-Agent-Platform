@@ -1,5 +1,6 @@
 import type { createConnection } from "./connection.ts";
 import { assistantConfig, modelCatalog } from "../lib/assistant/config.ts";
+import { enforceManagedModel } from "../lib/assistant/managed-model.ts";
 import { generateAnswer, maxAssistantOutputTokens } from "../lib/assistant/provider.ts";
 import { whatsappAutomationEnabled, whatsappAutomationLimit } from "../lib/whatsapp/automation.ts";
 import { costMicros, whatsappPriceConfiguration } from "../lib/whatsapp/pricing.ts";
@@ -47,7 +48,10 @@ export async function prepareWhatsAppReply(
       select 1 from conversation_assignments where conversation_id=${source.thread} and ended_at is null
     ) as assigned`;
     if (result.assigned) return;
-    const config = assistantConfig.safeParse(source.settings);
+    const [workspace] = await tx`select exists (
+      select 1 from managed_workspace_provisions where business_id=${route.businessId}
+    ) as managed`;
+    const config = assistantConfig.safeParse(enforceManagedModel(source.settings, workspace.managed));
     const handoff = async () => {
       await tx`update conversations set needs_human=true where id=${source.thread}`;
       await tx`insert into audit_events(business_id,action,target_id)

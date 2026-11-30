@@ -26,7 +26,7 @@ function snapshot(fact: Fact) {
   return { title: fact.title, text: fact.body, shared: { id: fact.id, key: fact.key, revision: fact.revision } };
 }
 
-export function Editor({ initial, facts, businessId }: { initial: AssistantConfig; facts: Fact[]; businessId: string }) {
+export function Editor({ initial, facts, businessId, managedModel }: { initial: AssistantConfig; facts: Fact[]; businessId: string; managedModel: boolean }) {
   const ready = useSyncExternalStore(subscribeToHydration, clientReady, serverReady);
   const [config, set] = useState(initial);
   const labels = {
@@ -64,12 +64,14 @@ export function Editor({ initial, facts, businessId }: { initial: AssistantConfi
         <summary>Instructions, tone and handoff rules</summary>
         {(["instructions", "policies", "tone", "language", "escalation"] as const).map(key => field(key))}
       </details>
-      <label>Model
-        <select aria-label="Model" value={config.model} onChange={event => set({...config, model: approvedModel.parse(event.target.value)})}>
-          {approvedModel.options.map(model => <option key={model} value={model}>{modelCatalog[model].label}</option>)}
-        </select>
-      </label>
-      {modelCatalog[config.model].provider === "ollama" && <LocalModelCheck key={config.model} businessId={businessId} model={config.model} />}
+      {!managedModel && <>
+        <label>Model
+          <select aria-label="Model" value={config.model} onChange={event => set({...config, model: approvedModel.parse(event.target.value)})}>
+            {approvedModel.options.map(model => <option key={model} value={model}>{modelCatalog[model].label}</option>)}
+          </select>
+        </label>
+        {modelCatalog[config.model].provider === "ollama" && <LocalModelCheck key={config.model} businessId={businessId} model={config.model} />}
+      </>}
       <label>
         <input
           type="checkbox"
