@@ -207,3 +207,8 @@ nav a,nav > span { display: flex; align-items: center; gap: 11px; padding: 10px 
 .managed-service-control span { color: #344960; font-weight: 600; }
 .alert-card { margin: 0 0 18px; padding: 12px 16px; border: 1px solid #dabd84; background: #fbf1dc; color: #5c4215; border-radius: 8px; }
 @media (max-width: 780px) { .managed-console-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.channel-setup > .channel-card { margin-top: 18px; }
+.channel-credential-entry { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid #cdd6e0; }
+.channel-credential-entry form { margin: 4px 0 12px; }
+.channel-credential-entry input[type="checkbox"] { width: auto; min-height: 0; }

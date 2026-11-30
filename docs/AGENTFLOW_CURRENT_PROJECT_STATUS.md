@@ -148,3 +148,6 @@ Platform admins can pause or resume WhatsApp service from Managed workspaces. Th
 
 
 Super Admin can manage the platform OpenAI key from **Your workspaces → AI credentials**. The key is stored encrypted, remains write-only in the interface, and can be rotated or revoked for managed in-app and WhatsApp generation. Hosted encryption key management and provider-side validation remain pending.
+
+
+Workspace owners can rotate or revoke a write-only WhatsApp token from **WhatsApp setup → Channel credentials** for an existing authorized channel. The token is encrypted against that workspace and channel. Local tests verify fallback denial after revocation. Channel provisioning and Meta verification remain separate.

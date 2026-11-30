@@ -4,6 +4,9 @@ import { sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { sealCredential } from "@/lib/assistant/credential-vault";
+import { configuredRoutes } from "@/lib/whatsapp/delivery";
+import { whatsappCredentialRef } from "@/lib/whatsapp/credentials";
 import { withWorkspaceRoles } from "../assistant/store";
 
 const metaId = z.string().trim().regex(/^[0-9]{5,32}$/);
@@ -27,4 +30,43 @@ export async function saveWhatsAppSetup(businessId: string, form: FormData) {
   });
   revalidatePath(path);
   redirect(`${path}?setup=${result}`);
+}
+
+export async function saveWhatsAppCredential(businessId: string, channelId: string, form: FormData) {
+  const path = `/workspaces/${businessId}/whatsapp`;
+  z.uuid().parse(channelId);
+  const action = z.enum(["rotate", "revoke"]).parse(form.get("action"));
+  const result = await withWorkspaceRoles(businessId, ["Owner"], async ({ tx, membershipId }) => {
+    const [channel] = await tx.execute<{ external_account_id: string }>(sql`
+      select external_account_id from channel_connections where business_id=${businessId}
+        and id=${channelId} and provider='whatsapp' for update`);
+    if (!channel) return "channel";
+    const ref = whatsappCredentialRef(businessId, channelId);
+    let envelope: ReturnType<typeof sealCredential> | undefined;
+    if (action === "rotate") {
+      if (!configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).some(route =>
+        route.businessId === businessId && route.phoneNumberId === channel.external_account_id)) return "channel";
+      const token = z.string().trim().regex(/^[!-~]{12,2048}$/).safeParse(form.get("token"));
+      if (!token.success) return "invalid";
+      try { envelope = sealCredential(ref, token.data); }
+      catch { return "unavailable"; }
+    } else if (form.get("confirm") !== "on") return "invalid";
+    await tx.execute(sql`update channel_connections set credential_ref=${ref} where id=${channelId} and business_id=${businessId}`);
+    const changed = await tx.execute(sql`insert into whatsapp_channel_credentials(business_id,channel_id,encrypted_key,key_version)
+      values(${businessId},${channelId},${envelope?.encrypted ?? null},${envelope?.version ?? null})
+      on conflict(channel_id) do update set encrypted_key=excluded.encrypted_key,key_version=excluded.key_version
+      where whatsapp_channel_credentials.encrypted_key is distinct from excluded.encrypted_key returning channel_id`);
+    if (action === "revoke") {
+      await tx.execute(sql`update whatsapp_outbox o set state='blocked' from messages m
+        where m.business_id=o.business_id and m.id=o.message_id and m.channel_id=${channelId}
+          and o.business_id=${businessId} and o.state='queued'`);
+    }
+    if (changed.length) {
+      await tx.execute(sql`insert into audit_events(business_id,membership_id,action,target_id)
+        values(${businessId},${membershipId},${"whatsapp.credential." + action},${channelId})`);
+    }
+    return action === "rotate" ? "saved" : "revoked";
+  });
+  revalidatePath(path);
+  redirect(`${path}?credential=${result}`);
 }

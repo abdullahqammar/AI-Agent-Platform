@@ -169,6 +169,13 @@
       "when": 1796022716248,
       "tag": "0023_platform_ai_credential_vault",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796048574412,
+      "tag": "0024_whatsapp_channel_credentials",
+      "breakpoints": true
     }
   ]
 }

@@ -18,7 +18,7 @@ if (confirm !== "--send" || extra.length || !route || !z.uuid().safeParse(messag
   try {
     const outcome = await dispatchWhatsAppReply(client, route, messageId, {
       graphVersion,
-      resolveCredential: resolveWhatsAppCredential,
+      resolveCredential: ref => resolveWhatsAppCredential(client, ref),
     });
     console.log(outcome ?? "No eligible queued reply was dispatched.");
   } catch {

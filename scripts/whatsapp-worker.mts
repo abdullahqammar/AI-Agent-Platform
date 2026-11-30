@@ -27,7 +27,7 @@ if (process.argv.length !== 3 || process.argv[2] !== "--run" || !routes.length |
       try {
         const stats = await runWhatsAppCycle(client, routes, {
           signal: shutdown.signal,
-          dispatch: allowSend && graphVersion ? { graphVersion, resolveCredential: resolveWhatsAppCredential } : undefined,
+          dispatch: allowSend && graphVersion ? { graphVersion, resolveCredential: ref => resolveWhatsAppCredential(client, ref) } : undefined,
           model: allowModel ? { resolveKey: () => readPlatformOpenAIKey(client), send: fetch } : undefined,
         });
         if (stats.recovered || stats.generation || stats.dispatch) console.log("WhatsApp worker progress.", stats);

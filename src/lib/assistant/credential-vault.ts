@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { z } from "zod";
 
 const keyVersion = z.string().regex(/^[a-zA-Z0-9._-]{1,64}$/);
-const provider = "openai";
+const platformScope = "platform-credential:openai";
 
 function encryptionKey(version: string): Buffer {
   const keys = z.record(keyVersion, z.string()).parse(JSON.parse(process.env.AGENTFLOW_AI_KEYRING ?? "{}"));
@@ -13,13 +13,13 @@ function encryptionKey(version: string): Buffer {
   return key;
 }
 
-const context = (version: string) => Buffer.from(`agentflow:platform-credential:${provider}:${version}`);
+const context = (scope: string, version: string) => Buffer.from(`agentflow:${scope}:${version}`);
 
-export function sealPlatformOpenAIKey(value: string) {
+export function sealCredential(scope: string, value: string) {
   const version = keyVersion.parse(process.env.AGENTFLOW_AI_ACTIVE_KEY);
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", encryptionKey(version), iv);
-  cipher.setAAD(context(version));
+  cipher.setAAD(context(scope, version));
   const ciphertext = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
   return {
     version,
@@ -27,16 +27,21 @@ export function sealPlatformOpenAIKey(value: string) {
   };
 }
 
-export function platformOpenAIKey(row: { encrypted_key: string | null; key_version: string | null } | undefined, fallback?: string) {
+export function openCredential(scope: string, row: { encrypted_key: string | null; key_version: string | null } | undefined, fallback?: string) {
   if (!row) return fallback;
   if (!row.encrypted_key || !row.key_version) return;
   try {
     const envelope = Buffer.from(row.encrypted_key, "base64");
     const decipher = createDecipheriv("aes-256-gcm", encryptionKey(row.key_version), envelope.subarray(0, 12));
-    decipher.setAAD(context(row.key_version));
+    decipher.setAAD(context(scope, row.key_version));
     decipher.setAuthTag(envelope.subarray(12, 28));
     return Buffer.concat([decipher.update(envelope.subarray(28)), decipher.final()]).toString("utf8");
   } catch {
     return;
   }
 }
+
+
+export const sealPlatformOpenAIKey = (value: string) => sealCredential(platformScope, value);
+export const platformOpenAIKey = (row: Parameters<typeof openCredential>[1], fallback?: string) =>
+  openCredential(platformScope, row, fallback);

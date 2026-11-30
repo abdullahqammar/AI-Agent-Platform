@@ -1,5 +1,7 @@
+import { sealCredential } from "../src/lib/assistant/credential-vault.ts";
+import { resolveWhatsAppCredential, whatsappCredentialRef } from "../src/lib/whatsapp/credentials.ts";
 import assert from "node:assert/strict";
-import { randomInt, randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { eq, inArray } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
@@ -455,6 +457,50 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
       }
     });
 
+    await t.test("WhatsApp credentials bind ciphertext to its channel and revoke fallback", async () => {
+      const first = randomUUID();
+      const second = randomUUID();
+      const ref = whatsappCredentialRef(a, first);
+      const secondRef = whatsappCredentialRef(a, second);
+      const config = {
+        AGENTFLOW_AI_KEYRING: JSON.stringify({ test: randomBytes(32).toString("base64") }),
+        AGENTFLOW_AI_ACTIVE_KEY: "test",
+        AGENTFLOW_WHATSAPP_TOKEN_BINDINGS: JSON.stringify({ [ref]: "AGENTFLOW_WHATSAPP_TOKEN_FIXTURE" }),
+        AGENTFLOW_WHATSAPP_TOKEN_FIXTURE: "synthetic-deployment-credential",
+      };
+      const previous = Object.entries(config).map(([key]) => [key, process.env[key]] as const);
+      Object.assign(process.env, config);
+      try {
+        await withTenant(request, permission, async ({ tx }) => {
+          for (const [id, credentialRef] of [[first, ref], [second, secondRef]]) {
+            await tx.insert(schema.channelConnections).values({ id, businessId: a, provider: "whatsapp",
+              externalAccountId: String(randomInt(100000000, 999999999)), credentialRef });
+          }
+        });
+        assert.equal(await resolveWhatsAppCredential(client, ref), "synthetic-deployment-credential");
+        const envelope = sealCredential(ref, "synthetic-workspace-credential");
+        await withTenant(request, permission, async ({ tx }) => {
+          for (const channelId of [first, second]) {
+            await tx.insert(schema.whatsappChannelCredentials).values({
+              channelId, businessId: a, encryptedKey: envelope.encrypted, keyVersion: envelope.version,
+            });
+          }
+        });
+        assert.equal(await resolveWhatsAppCredential(client, ref), "synthetic-workspace-credential");
+        assert.equal(await resolveWhatsAppCredential(client, secondRef), undefined);
+        assert.equal(await resolveWhatsAppCredential(client, whatsappCredentialRef(b, first)), undefined);
+        await withTenant(request, permission, ({ tx }) =>
+          tx.update(schema.whatsappChannelCredentials).set({ encryptedKey: null, keyVersion: null })
+            .where(eq(schema.whatsappChannelCredentials.channelId, first)));
+        assert.equal(await resolveWhatsAppCredential(client, ref), undefined);
+      } finally {
+        for (const [key, value] of previous) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+    });
+
     await t.test("timezone validation rejects abbreviations", async () => {
       await assert.rejects(withTenant(request, permission, async ({ tx }) => {
         await tx.insert(schema.locations).values({ businessId: a, name: "Test location", timezone: "PST" });
@@ -476,6 +522,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           await tx`DELETE FROM customer_identities WHERE business_id = ${business}`;
           await tx`DELETE FROM agent_channels WHERE business_id = ${business}`;
           await tx`DELETE FROM agent_configurations WHERE business_id = ${business}`;
+          await tx`DELETE FROM whatsapp_channel_credentials WHERE business_id = ${business}`;
           await tx`DELETE FROM channel_connections WHERE business_id = ${business}`;
           await tx`DELETE FROM knowledge_documents WHERE id = ${otherCatalogue} AND business_id = ${business}`;
           await tx`DELETE FROM agents WHERE id = ${ownAgent} AND business_id = ${business}`;

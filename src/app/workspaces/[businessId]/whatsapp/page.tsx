@@ -6,27 +6,38 @@ import { Suspense } from "react";
 import { TenantAccessDenied } from "@/db";
 import { agents, businesses } from "@/db/schema";
 import { withWorkspaceRoles } from "../assistant/store";
-import { saveWhatsAppSetup } from "./actions";
+import { configuredRoutes } from "@/lib/whatsapp/delivery";
+import { saveWhatsAppCredential, saveWhatsAppSetup } from "./actions";
 
 type Props = PageProps<"/workspaces/[businessId]/whatsapp">;
 
 async function Setup({ params, searchParams }: Props) {
   const { businessId } = await params;
-  const { setup } = await searchParams;
-  const [business] = await withWorkspaceRoles(businessId, ["Owner"], ({ tx }) =>
-    tx.select({
+  const { setup, credential } = await searchParams;
+  const { business, channels } = await withWorkspaceRoles(businessId, ["Owner"], async ({ tx }) => {
+    const [business] = await tx.select({
       name: businesses.name,
       draft: businesses.whatsappSetup,
       suspended: businesses.whatsappSuspended,
       assistantReady: sql<boolean>`exists (select 1 from ${agents} where ${agents.businessId}=${businessId}
         and ${agents.active} and ${agents.publishedVersion} is not null)`,
     })
-      .from(businesses).where(eq(businesses.id, businessId)),
-  ).catch((error: unknown) => {
+      .from(businesses).where(eq(businesses.id, businessId));
+    const channels = await tx.execute<{ id: string; phone: string; stored: boolean; encrypted: boolean; referenced: boolean }>(sql`
+      select c.id,c.external_account_id as phone,s.channel_id is not null as stored,
+        s.encrypted_key is not null as encrypted,c.credential_ref is not null as referenced
+      from channel_connections c left join whatsapp_channel_credentials s
+        on s.business_id=c.business_id and s.channel_id=c.id
+      where c.business_id=${businessId} and c.provider='whatsapp' order by c.created_at,c.id`);
+    return { business, channels };
+  }).catch((error: unknown) => {
     if (error instanceof TenantAccessDenied) notFound();
     throw error;
   });
   if (!business) notFound();
+
+  const routes = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).filter(route => route.businessId === businessId);
+  const manageable = channels.filter(channel => channel.referenced || channel.stored || routes.some(route => route.phoneNumberId === channel.phone));
 
   const base = `/workspaces/${businessId}`;
   return (
@@ -63,6 +74,33 @@ async function Setup({ params, searchParams }: Props) {
           </ol>
         </aside>
       </div>
+      {manageable.length > 0 && (
+        <section className="channel-card" aria-labelledby="channel-credentials">
+          <h2 id="channel-credentials">Channel credentials</h2>
+          <p>Store or revoke a credential for a configured number. Saving a token does not verify it with Meta.</p>
+          {credential === "saved" && <p role="status">Encrypted WhatsApp credential saved.</p>}
+          {credential === "revoked" && <p role="status">WhatsApp credential revoked in AgentFlow. Queued replies were blocked.</p>}
+          {credential === "invalid" && <p role="alert">Enter a valid token or confirm revocation.</p>}
+          {credential === "channel" && <p role="alert">The platform must configure this channel before a token can be saved.</p>}
+          {credential === "unavailable" && <p role="alert">Credential encryption is unavailable.</p>}
+          {manageable.map(channel => <section key={channel.id} className="channel-credential-entry">
+            <h3>Phone number ID ending in {channel.phone.slice(-4)}</h3>
+            <p>{channel.encrypted ? "Encrypted credential stored" : channel.stored ? "Revoked" : channel.referenced ? "Deployment credential reference present" : "No credential stored"}</p>
+            {routes.some(route => route.phoneNumberId === channel.phone) && (
+              <form action={saveWhatsAppCredential.bind(null, businessId, channel.id)}>
+                <label>New WhatsApp token<input type="password" name="token" required maxLength={2048} autoComplete="off" /></label>
+                <button className="channel-button" name="action" value="rotate">Save encrypted token</button>
+              </form>
+            )}
+            {(!channel.stored || channel.encrypted) && (channel.referenced || channel.encrypted) && (
+              <form action={saveWhatsAppCredential.bind(null, businessId, channel.id)}>
+                <label><input type="checkbox" name="confirm" required /> Block this credential in AgentFlow</label>
+                <button className="secondary" name="action" value="revoke">Revoke WhatsApp token</button>
+              </form>
+            )}
+          </section>)}
+        </section>
+      )}
     </main>
   );
 }

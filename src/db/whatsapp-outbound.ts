@@ -62,7 +62,7 @@ export async function dispatchWhatsAppReply(
     const service = await lockWhatsAppService(tx, route.businessId);
     return service && !service.suspended && service.epoch === job.epoch;
   });
-  if (active && token) outcome = await sendWhatsAppText({
+  if (active && token && await options.resolveCredential(job.credentialRef).catch(() => undefined) === token) outcome = await sendWhatsAppText({
     phoneNumberId: route.phoneNumberId, recipient: job.recipient, body: job.body, messageId, token,
     graphVersion: options.graphVersion,
   }, options.send);

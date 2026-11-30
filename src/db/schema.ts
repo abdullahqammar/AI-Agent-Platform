@@ -171,6 +171,17 @@ export const channelConnections = pgTable("channel_connections", {
   check("channel_credential_is_reference", sql`${t.credentialRef} ~ ('^agentflow/channels/' || ${t.businessId}::text || '/' || ${t.id}::text || '$')`),
 ]).enableRLS();
 
+export const whatsappChannelCredentials = pgTable("whatsapp_channel_credentials", {
+  channelId: uuid("channel_id").primaryKey(),
+  businessId: businessId(),
+  encryptedKey: text("encrypted_key"),
+  keyVersion: text("key_version"),
+}, (t) => [
+  foreignKey({ name: "whatsapp_credential_channel_tenant_fk", columns: [t.businessId, t.channelId],
+    foreignColumns: [channelConnections.businessId, channelConnections.id] }),
+  check("whatsapp_credential_envelope", sql`(${t.encryptedKey} is null) = (${t.keyVersion} is null)`),
+]).enableRLS();
+
 export const whatsappInboundEvents = pgTable("whatsapp_inbound_events", {
   id: id(),
   businessId: businessId(),
