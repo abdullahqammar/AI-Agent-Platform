@@ -261,6 +261,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
       const route = { businessId: a, accountId: "12345", phoneNumberId: phone, agentId: ownAgent, automaticReplies: true };
       const event = { ...route, id: "wamid.automation", sender: "1234567890", body: "What are your hours?", occurredAt: new Date() };
       const controls = {
+        AGENTFLOW_CUSTOMER_PREFERENCE_DAYS: "30",
         AGENTFLOW_WHATSAPP_AI_TURNS_PER_HOUR: "1",
         AGENTFLOW_WHATSAPP_AI_DAILY_BUDGETS: JSON.stringify({ [a]: 1000 }),
         AGENTFLOW_WHATSAPP_AI_PRICES: JSON.stringify({
@@ -398,6 +399,31 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           assert.equal(holds[0].reservedCost, 18);
           assert.equal(holds[0].estimatedCost, null);
         });
+        process.env.AGENTFLOW_WHATSAPP_AI_DAILY_BUDGETS = JSON.stringify({ [a]: 1000 });
+        const gap = { ...event, id: "wamid.knowledge-gap", sender: "1234567896", body: "Do you have a verified price?" };
+        await storeWhatsAppDelivery(client, [gap], [route]);
+        const gapSource = await withTenant(request, permission, async ({ tx }) => {
+          const [message] = await tx.select().from(schema.messages).where(eq(schema.messages.externalMessageId, gap.id));
+          return message;
+        });
+        const gapModel = { key: "synthetic", send: (async () => Response.json({
+          choices: [{ message: { content: JSON.stringify({ answer: "Staff need to confirm.", handoff: true }) } }],
+          usage: { prompt_tokens: 20, completion_tokens: 5 },
+        })) as typeof fetch };
+        assert.deepEqual(await prepareWhatsAppReply(client, route, gapSource.id, gapModel), { state: "handoff" });
+        assert.equal(await prepareWhatsAppReply(client, route, gapSource.id, gapModel), undefined);
+        await withTenant(request, permission, async ({ tx }) => {
+          const signals = await tx.select().from(schema.assistantLearningSignals);
+          assert.equal(signals.length, 1);
+          assert.equal(signals[0].sourceMessageId, gapSource.id);
+          assert.equal(signals[0].review, "pending");
+          assert.equal((await tx.select().from(schema.knowledgeDocuments)).length, 0);
+        });
+        const foreignSignals = await client.begin(async tx => {
+          await tx`select set_config('agentflow.business_id', ${b}, true)`;
+          return tx`select id from assistant_learning_signals`;
+        });
+        assert.equal(foreignSignals.length, 0);
       } finally {
         for (const [key, value] of previous) {
           if (value === undefined) delete process.env[key];
@@ -556,6 +582,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           await tx`SELECT set_config('agentflow.business_id', ${business}, true)`;
           await tx`DELETE FROM audit_events WHERE business_id = ${business}`;
           await tx`DELETE FROM whatsapp_inbound_events WHERE business_id = ${business}`;
+          await tx`DELETE FROM assistant_learning_signals WHERE business_id = ${business}`;
           await tx`DELETE FROM whatsapp_ai_attempts WHERE business_id = ${business}`;
           await tx`DELETE FROM whatsapp_outbox WHERE business_id = ${business}`;
           await tx`DELETE FROM message_delivery_events WHERE business_id = ${business}`;

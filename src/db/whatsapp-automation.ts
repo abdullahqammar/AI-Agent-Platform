@@ -1,7 +1,7 @@
 import { lockWhatsAppService } from "./managed-whatsapp-service.ts";
 import type { createConnection } from "./connection.ts";
 import { assistantConfig, modelCatalog } from "../lib/assistant/config.ts";
-import { languageLabel, preferredLanguage } from "../lib/whatsapp/preferences.ts";
+import { preferenceRetentionDays, preferredLanguages } from "../lib/whatsapp/preferences.ts";
 import { enforceManagedModel } from "../lib/assistant/managed-model.ts";
 import { generateAnswer, maxAssistantOutputTokens } from "../lib/assistant/provider.ts";
 import { whatsappAutomationEnabled, whatsappAutomationLimit } from "../lib/whatsapp/automation.ts";
@@ -71,7 +71,7 @@ export async function prepareWhatsAppReply(
     const [savedPreference] = await tx`select language from whatsapp_customer_preferences
       where business_id=${route.businessId} and customer_id=${source.customer_id} and channel_id=${source.channel_id}
         and agent_id=${agentId} and expires_at>now()`;
-    const language = preferredLanguage.safeParse(savedPreference?.language);
+    const language = preferenceRetentionDays() && savedPreference ? preferredLanguages().get(String(savedPreference.language)) : undefined;
     const history = await tx<{ direction: string; body: string }[]>`
       select m.direction,m.body from messages m left join whatsapp_outbox o
         on o.business_id=m.business_id and o.message_id=m.id
@@ -97,7 +97,7 @@ export async function prepareWhatsAppReply(
         price_version,input_rate_micros_per_million,output_rate_micros_per_million,reserved_cost_micros)
       values(${route.businessId},${inboundId},${agentId},${config.data.model},'running',clock_timestamp()+interval '60 seconds',
         ${pricing.price.version},${pricing.price.inputRate},${pricing.price.outputRate},${reserve})`;
-    return { state: "claimed" as const, serviceEpoch: service.epoch, source, config: config.data, history: [...history].reverse(), language: language.success ? languageLabel[language.data] : undefined, price: pricing.price };
+    return { state: "claimed" as const, serviceEpoch: service.epoch, source, config: config.data, history: [...history].reverse(), language, price: pricing.price };
   });
   if (!claim || claim.state !== "claimed") return claim;
 
@@ -131,6 +131,12 @@ export async function prepareWhatsAppReply(
     if (!attempt || !service || service.suspended || service.epoch !== claim.serviceEpoch ||
         !current || current.needs_human || current.closed_at ||
         current.automation_epoch !== source.automation_epoch) return;
+    if (reply?.handoff && current.active && current.current_version &&
+        current.access_generation === source.access_generation && current.latest === inboundId) {
+      await tx`insert into assistant_learning_signals(business_id,source_message_id,kind)
+        values(${route.businessId},${inboundId},'possible_knowledge_gap')
+        on conflict(business_id,source_message_id,kind) do nothing`;
+    }
     if (!reply || reply.handoff || reply.answer.length > 3000) {
       await tx`update conversations set needs_human=true,automation_epoch=automation_epoch+1 where id=${source.thread}`;
       await tx`insert into audit_events(business_id,action,target_id)

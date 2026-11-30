@@ -61,6 +61,7 @@ async function Library({ params, searchParams }: Props) {
   return <main className="assistant-studio">
     <Link href={`/dashboard?businessId=${businessId}`}>Workspace overview</Link>
     <h1>Business Connect</h1>
+    <Link href={`/workspaces/${businessId}/knowledge/review`}>Review knowledge gaps</Link>
     {message && <p role="status">{message}</p>}
     <Catalogues business={businessId} data={catalogues}/>
     <h2>Shared knowledge</h2>

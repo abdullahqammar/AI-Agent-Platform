@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { latestFacts } from "../knowledge/library";
 import { changeWhatsAppMode } from "../inbox/automation";
 import { reviewWhatsAppPreference } from "../inbox/preferences";
-import { languageLabel, preferredLanguage } from "@/lib/whatsapp/preferences";
+import { preferenceRetentionDays, preferredLanguages } from "@/lib/whatsapp/preferences";
 import { respond } from "../inbox/respond";
 import Link from "next/link";
 import { Fragment, Suspense } from "react";
@@ -86,6 +86,8 @@ async function Studio({ params, searchParams }: Props) {
   const formAction = act.bind(null, businessId);
   const staffAction = data.assignment && agent && thread ? respond.bind(null, businessId, agent, thread, String(data.assignment.id), randomUUID()) : undefined;
   const automationAction = agent && thread ? changeWhatsAppMode.bind(null, businessId, agent, thread) : undefined;
+  const retention = preferenceRetentionDays();
+  const languages = preferredLanguages();
   const preferenceAction = agent && thread ? reviewWhatsAppPreference.bind(null, businessId, agent, thread) : undefined;
   const fields = (
     <>
@@ -121,17 +123,19 @@ async function Studio({ params, searchParams }: Props) {
           <h2>Conversation with {String(data.selected?.name)}</h2>
           {data.selected?.provider === "whatsapp" && <details>
             <summary>Customer preference</summary>
-            <p>Save the customer’s confirmed reply language for this assistant for 30 days.</p>
+            <p>{retention ? `Save the customer’s confirmed reply language for this assistant for ${retention} days.` : "Saving preferences requires a configured retention policy."}</p>
             {query.preference === "save" && <p role="status">Preference saved.</p>}
             {query.preference === "remove" && <p role="status">Preference removed.</p>}
             {data.preference?.expired && <p>This preference has expired.</p>}
             <form action={preferenceAction}>
-              <label>Preferred reply language
-                <select name="language" defaultValue={data.preference?.language ?? "en"}>
-                  {preferredLanguage.options.map(code => <option key={code} value={code}>{languageLabel[code]}</option>)}
-                </select>
-              </label>
-              <button name="action" value="save">Save preference</button>
+              {retention && languages.size > 0 ? <>
+                <label>Preferred reply language
+                  <select name="language" defaultValue={data.preference?.language ?? "en"}>
+                    {[...languages].map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+                  </select>
+                </label>
+                <button name="action" value="save">Save preference</button>
+              </> : null}
               {data.preference && <button name="action" value="remove">Remove preference</button>}
             </form>
           </details>}

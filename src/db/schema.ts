@@ -298,7 +298,7 @@ export const whatsappCustomerPreferences = pgTable("whatsapp_customer_preference
     foreignColumns: [agentChannels.businessId, agentChannels.agentId, agentChannels.channelId] }),
   foreignKey({ name: "wa_preference_reviewer_tenant_fk", columns: [t.businessId, t.reviewedBy],
     foreignColumns: [memberships.businessId, memberships.id] }),
-  check("wa_preference_language", sql`${t.language} in ('en','ur','ar','es')`),
+  check("wa_preference_language", sql`${t.language} ~ '^[a-z]{2,8}(-[a-z0-9]{1,8}){0,5}$'`),
 ]).enableRLS();
 
 export const messages = pgTable("messages", {
@@ -321,6 +321,24 @@ export const messages = pgTable("messages", {
   foreignKey({ columns: [t.businessId, t.conversationId, t.channelId], foreignColumns: [conversations.businessId, conversations.id, conversations.channelId], name: "message_conversation_channel_fk" }),
   foreignKey({ columns: [t.businessId, t.staffMembershipId], foreignColumns: [memberships.businessId, memberships.id], name: "message_staff_tenant_fk" }),
   index().on(t.businessId, t.conversationId, t.occurredAt),
+]).enableRLS();
+
+export const assistantLearningSignals = pgTable("assistant_learning_signals", {
+  id: id(),
+  businessId: businessId(),
+  sourceMessageId: uuid("source_message_id").notNull(),
+  createdAt: createdAt(),
+  kind: text("kind").notNull(),
+  review: text("review").notNull().default("pending"),
+  reviewedBy: uuid("reviewed_by"),
+  reviewedAt: instant("reviewed_at"),
+}, (t) => [
+  unique("assistant_signal_source_kind").on(t.businessId, t.sourceMessageId, t.kind),
+  foreignKey({ name: "assistant_signal_source_tenant_fk", columns: [t.businessId, t.sourceMessageId], foreignColumns: [messages.businessId, messages.id] }),
+  foreignKey({ name: "assistant_signal_reviewer_tenant_fk", columns: [t.businessId, t.reviewedBy], foreignColumns: [memberships.businessId, memberships.id] }),
+  check("assistant_signal_kind", sql`${t.kind} = 'possible_knowledge_gap'`),
+  check("assistant_signal_review", sql`${t.review} in ('pending','confirmed','dismissed')`),
+  index().on(t.businessId, t.review, t.createdAt),
 ]).enableRLS();
 
 export const whatsappAiAttempts = pgTable("whatsapp_ai_attempts", {

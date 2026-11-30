@@ -212,3 +212,5 @@ nav a,nav > span { display: flex; align-items: center; gap: 11px; padding: 10px 
 .channel-credential-entry { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid #cdd6e0; }
 .channel-credential-entry form { margin: 4px 0 12px; }
 .channel-credential-entry input[type="checkbox"] { width: auto; min-height: 0; }
+
+.learning-excerpt { margin: 10px 0; padding: 10px 14px; border-left: 3px solid #a4b5c6; background: #f7f9fc; white-space: pre-wrap; overflow-wrap: anywhere; }

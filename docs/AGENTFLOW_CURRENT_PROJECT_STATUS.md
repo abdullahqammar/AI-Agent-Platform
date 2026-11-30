@@ -151,3 +151,6 @@ Super Admin can manage the platform OpenAI key from **Your workspaces → AI cre
 
 
 Workspace owners can rotate or revoke a write-only WhatsApp token from **WhatsApp setup → Channel credentials** for an existing authorized channel. The token is encrypted against that workspace and channel. Local tests verify fallback denial after revocation. Platform admins can register a channel from a matching customer draft, trusted deployment route, and active published assistant. Registration does not contact Meta, attach credentials, or verify provider ownership.
+
+
+Business Connect includes **Review knowledge gaps**. A successful model turn that requests handoff can create a tenant-scoped review item. Staff confirm, dismiss or reopen it independently of publication. Reply-language retention and allowed locales are deployment-configured. Unconfigured retention disables new saves and model use.
