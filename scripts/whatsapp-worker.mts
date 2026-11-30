@@ -5,6 +5,7 @@ import { preferenceRetentionDays } from "../src/lib/whatsapp/preferences.ts";
 import { createConnection } from "../src/db/connection.ts";
 import { checkWhatsAppWorkerRoutes, runWhatsAppCycle } from "../src/db/whatsapp-worker.ts";
 import { whatsappAutomationEnabled } from "../src/lib/whatsapp/automation.ts";
+import { whatsappDailyBudget } from "../src/lib/whatsapp/pricing.ts";
 import { configuredRoutes } from "../src/lib/whatsapp/delivery.ts";
 import { resolveWhatsAppCredential } from "../src/lib/whatsapp/credentials.ts";
 
@@ -23,10 +24,17 @@ if (process.argv.length !== 3 || (mode !== "--run" && mode !== "--check") || !ro
     const client = createConnection();
     try {
       const result = await checkWhatsAppWorkerRoutes(client, routes, allowSend);
-      const needsAIKey = allowModel && routes.some(whatsappAutomationEnabled);
-      const aiCredential = !needsAIKey ? "not required" : await readPlatformOpenAIKey(client) ? "available" : "unavailable";
-      console.log("WhatsApp worker route check.", { ...result, aiCredential });
-      if (result.unmatched || result.credentialsUnavailable || aiCredential === "unavailable") process.exitCode = 1;
+      const generationWorkspaces = new Set(allowModel
+        ? routes.filter(whatsappAutomationEnabled).map(route => route.businessId)
+        : []);
+      const aiCredential = generationWorkspaces.size === 0
+        ? "not required"
+        : await readPlatformOpenAIKey(client) ? "available" : "unavailable";
+      const missingDailyBudgets = [...generationWorkspaces].filter(id => whatsappDailyBudget(id) === undefined).length;
+      console.log("WhatsApp worker route check.", { ...result, aiCredential, missingDailyBudgets });
+      if (result.unmatched || result.credentialsUnavailable || aiCredential === "unavailable" || missingDailyBudgets) {
+        process.exitCode = 1;
+      }
     } finally {
       await client.end();
     }
