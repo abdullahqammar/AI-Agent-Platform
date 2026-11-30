@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getConnection } from "@/db/connection";
+import { modelCatalog } from "@/lib/assistant/config";
+import { configuredManagedModel } from "@/lib/assistant/managed-model";
 import { verifiedSession } from "@/lib/workspace";
 import { changeOpenAIKey } from "./actions";
 
@@ -18,10 +20,18 @@ async function Credentials({ searchParams }: Props) {
       process.env.AGENTFLOW_OPENAI_KEY ? "Deployment key configured" : "No key configured";
   });
   if (!state) notFound();
+  const model = configuredManagedModel();
   const { result } = await searchParams;
   return <main className="assistant-studio">
     <Link href="/workspaces">Your workspaces</Link>
     <h1>AI credentials</h1>
+    <section aria-labelledby="managed-model">
+      <h2 id="managed-model">Managed assistant model</h2>
+      {model
+        ? <p>{modelCatalog[model].label} <code>{model}</code></p>
+        : <p role="alert">The deployment model policy is invalid. Managed assistant execution is blocked.</p>}
+      <p>This policy is set in deployment configuration. Live model availability has not been checked here.</p>
+    </section>
     <section aria-labelledby="openai-credential">
       <h2 id="openai-credential">OpenAI platform key</h2>
       <p>{state}</p>

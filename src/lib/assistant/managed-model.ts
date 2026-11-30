@@ -1,11 +1,16 @@
 import { approvedModel, businessTemplate, modelCatalog } from "./config.ts";
 
-export function managedModel() {
+export function configuredManagedModel() {
   const candidate = approvedModel.safeParse(process.env.AGENTFLOW_MANAGED_AI_MODEL ?? businessTemplate.model);
-  if (!candidate.success || modelCatalog[candidate.data].provider !== "openai") {
+  return candidate.success && modelCatalog[candidate.data].provider === "openai" ? candidate.data : null;
+}
+
+export function managedModel() {
+  const model = configuredManagedModel();
+  if (!model) {
     throw new Error("The managed assistant model policy is unavailable.");
   }
-  return candidate.data;
+  return model;
 }
 
 export function enforceManagedModel(settings: unknown, managed: boolean): unknown {
