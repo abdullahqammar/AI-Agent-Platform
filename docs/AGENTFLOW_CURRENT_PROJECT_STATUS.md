@@ -128,3 +128,10 @@ Local validation passed with 51 checks (database 10, migration 4, authentication
 Authorized platform administrators can open **Your workspaces → Platform settings** and change the platform name, tagline, page title and description. Sign-in branding, browser titles and default sharing metadata read the saved platform-wide values. The editor shows the ten most recent revisions. Every save retains the acting account and prior versions. Workspace ownership alone grants no access. No real account was promoted.
 
 Migration 0012 adds the platform administrator grants and identity revisions. It applied once locally and a rerun applied zero changes. Local checks passed (database 10, migrations 4, authentication 8, workspace 13, provider/catalogue contracts 16; zero failures or skips), alongside TypeScript, ESLint and the production build. Against a disposable PostgreSQL database and production server, Chromium verified anonymous and workspace-owner denial, editing, stale-form rejection, public metadata refresh, audit attribution and denial after privilege revocation at 1440×900 and 390×844. Reproduce after building with `python3 scripts/browser/platform_identity_demo.py`. Asset management, separate sharing fields and production acceptance remain open.
+
+
+## WhatsApp launch and session reliability
+
+Committed webhook intake verifies signatures and records deduplicated inbound text for configured routes. Staff Handoffs displays recent messages under workspace authorization. Staff replies, automatic responses, guided number verification, and commercial platform operations remain launch work. The two provisioning paths share the same workspace and channel model.
+
+Start and verify local PostgreSQL before starting the app. In the managed AgentFlow environment, use `bash /workspace/scratch/agentflow-db.sh` and verify migrations with `npm run db:migrate`. The landing page presents a retry message when session lookup fails. Authentication diagnostics omit underlying error payloads because those payloads can include query parameters and session tokens.

@@ -8,8 +8,19 @@ import { permissions } from "@/db/permissions";
 import { agents, businesses, locations, memberships, roles } from "@/db/schema";
 import { asc, eq } from "drizzle-orm";
 
+export class SessionUnavailable extends Error {
+  constructor() {
+    super("Sign-in is temporarily unavailable.");
+  }
+}
+
 export async function verifiedSession() {
-  return auth.api.getSession({ headers: await headers() });
+  const requestHeaders = await headers();
+  try {
+    return await auth.api.getSession({ headers: requestHeaders });
+  } catch {
+    throw new SessionUnavailable();
+  }
 }
 
 export const workspaceStore = () => workspaceDatabase(getConnection());

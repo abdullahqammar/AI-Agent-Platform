@@ -6,6 +6,14 @@ The Product Owner wants you to establish a permanent, comprehensive product blue
 
 This is not permission to expand the product indiscriminately. The objective is to document and deliver the complete agreed AgentFlow vision, avoid forgetting requirements between development sessions, and maintain a reliable source of truth.
 
+## Commercial launch and long-term product direction
+
+AgentFlow enters the market with a no-code WhatsApp AI assistant. Owner-assisted provisioning and self-service customers share one application, one provisioning model, and isolated business workspaces. Commercial launch requires a platform-owner operations console for customer provisioning, suspension, entitlements, usage, and support, plus a workspace dashboard for chatbot setup, channels, knowledge, messages, staff handoffs, permissions, and usage.
+
+Customer AI runs independently. Future Admin AI has a distinct identity, permissions, context, memory, tools, and usage records. It may reuse execution and Business Connect infrastructure and access customer records only through explicit internal grants. Admin AI is outside the initial launch requirement.
+
+Use interactions to identify unanswered questions, corrections, and proposed improvements. Keep immediate thread context, customer memory, employee memory, verified workspace knowledge, operational insights, and proposed changes independently scoped. Customer statements stay untrusted. Consequential changes require provenance, evaluation, versioning, and rollback. Apply retention, deletion, and privacy to each store.
+
 ## 1. Mandatory repository boundaries
 
 There are two repositories available:

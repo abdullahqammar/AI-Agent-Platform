@@ -24,6 +24,13 @@ const db = drizzle(getConnection(), {
 
 export const auth = betterAuth({
   appName: "AgentFlow",
+  logger: {
+    level: "warn",
+    log(level) {
+      // Authentication errors can contain bound credentials or session tokens.
+      console.warn(`AgentFlow authentication diagnostic: ${level}`);
+    },
+  },
   baseURL,
   secret,
   advanced: {

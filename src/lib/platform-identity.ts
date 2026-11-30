@@ -15,12 +15,21 @@ export const defaultIdentity = {
 };
 export type Identity = typeof defaultIdentity;
 
-export async function publicIdentity(): Promise<Identity> {
+async function storedIdentity(): Promise<Identity> {
   "use cache";
   cacheTag("platform-site-identity");
   const [row] = await getConnection()<Identity[]>`
     select name,tagline,title,description,social_title,social_description,images from site_identity_versions order by version desc limit 1`;
   return row ?? defaultIdentity;
+}
+
+export async function publicIdentity(): Promise<Identity> {
+  try {
+    return await storedIdentity();
+  } catch {
+    console.warn("AgentFlow could not load public site identity.");
+    return defaultIdentity;
+  }
 }
 
 export async function isPlatformAdmin(sessionUserId: string) {

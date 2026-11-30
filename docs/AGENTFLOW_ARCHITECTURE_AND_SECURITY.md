@@ -110,3 +110,18 @@ To revoke that same grant, execute `DELETE FROM platform_admins WHERE user_id = 
 Site Identity images are public branding. Administrators upload a primary logo, dark-background alternative, favicon, app icon and sharing image. For this small platform-wide collection, PostgreSQL stores normalized PNG bytes encoded as base64. Database backup and restore therefore include both the identity history and its assets. The server checks the claimed and decoded type, file size, pixel count, dimensions and icon shape, decodes one raster frame, strips metadata and caps the output size. It inserts the normalized image and audited revision in one transaction. Other uploads, including private workspace documents, use a separate security boundary.
 
 The public image route accepts only a SHA-256 digest. Replacing an image changes its URL, so browsers can cache each image indefinitely. Removing an image clears its assignment and restores the corresponding fallback. Earlier public images remain retrievable for revision history and previously shared links. Upload only imagery intended for public distribution. Page and sharing metadata use the configured public origin in BETTER_AUTH_URL.
+
+
+## Commercial security completion register
+
+| Control | Current evidence | Launch evidence still required |
+| --- | --- | --- |
+| Tenant, channel, and knowledge isolation | Local RLS, authorization, and cross-tenant tests | Exercise full deployed WhatsApp routing, outbound authorization, revocation, and workspace offboarding |
+| Session and privileged access | Local session persistence and logout tests. Session lookup errors use a generic message | Verify hosted session controls, privileged MFA, and incident response |
+| Ingress and replay | Raw-body HMAC checks and local concurrent deduplication tests | Verify approved Meta delivery, operational retries, and alerting |
+| Model, memory, and tool boundaries | Model tests separate trusted policy and untrusted context. Staff handoff is the only model-requested action | Review persistent memory isolation and poisoning resistance before enabling learning features |
+| Commercial controls | Local release, entitlement, and preference checks for local inference | Verify WhatsApp plan limits, rate limits, cost controls, and usage attribution |
+| Secrets and deployment | Local database uses a restricted role. WhatsApp routes are deployment-authorized | Verify hosted network encryption, credential storage and rotation, dependency review, backups, and restore exercises |
+| Privacy and oversight | Workspace-scoped data and transaction audit events are available | Verify retention, export, deletion, privileged access monitoring, and customer support audit trails |
+
+Critical unresolved findings block commercial launch. Review Meta Embedded Signup, app permissions and Tech Provider eligibility, current messaging windows and template rules, consent, pricing, and supported regions before commercial activation. Official Meta documentation was blocked by the current network proxy. Current rates and approval eligibility remain unverified.
