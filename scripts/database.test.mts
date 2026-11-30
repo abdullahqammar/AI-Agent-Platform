@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomInt, randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { createConnection } from "../src/db/connection.ts";
 import * as schema from "../src/db/schema.ts";
@@ -258,6 +258,10 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
       const event = { ...route, id: "wamid.automation", sender: "1234567890", body: "What are your hours?", occurredAt: new Date() };
       const controls = {
         AGENTFLOW_WHATSAPP_AI_TURNS_PER_HOUR: "1",
+        AGENTFLOW_WHATSAPP_AI_DAILY_BUDGETS: JSON.stringify({ [a]: 1000 }),
+        AGENTFLOW_WHATSAPP_AI_PRICES: JSON.stringify({
+          "gpt-4.1-mini": { version: "synthetic-v1", inputRate: 1000, outputRate: 2000, inputCeiling: 16000 },
+        }),
         AGENTFLOW_RELEASED_FEATURES: "whatsapp-automation",
         AGENTFLOW_WORKSPACE_ENTITLEMENTS: `${a}:whatsapp-automation`,
         AGENTFLOW_WORKSPACE_FEATURE_PREFERENCES: `${a}:whatsapp-automation`,
@@ -302,6 +306,10 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           const [item] = await tx.select().from(schema.whatsappOutbox).where(eq(schema.whatsappOutbox.sourceMessageId, source.id));
           assert.equal(item.state, "queued");
           const [reply] = await tx.select().from(schema.messages).where(eq(schema.messages.id, item.messageId));
+          const [attempt] = await tx.select().from(schema.whatsappAiAttempts).where(eq(schema.whatsappAiAttempts.sourceMessageId, source.id));
+          assert.equal(attempt.priceVersion, "synthetic-v1");
+          assert.equal(attempt.reservedCost, 18);
+          assert.equal(attempt.estimatedCost, 1);
           assert.deepEqual(reply.usage, { model: "gpt-4.1-mini", inputTokens: 20, outputTokens: 5 });
         });
         const secondEvent = { ...event, id: "wamid.automation-limit", sender: "1234567891" };
@@ -355,6 +363,29 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           send: (async () => Response.json({ messages: [{ id: "wamid.scheduled-dispatch" }] })) as typeof fetch };
         assert.equal((await runWhatsAppCycle(client, [route], { dispatch })).dispatch, 1);
         assert.equal((await runWhatsAppCycle(client, [route], { dispatch })).dispatch, 0);
+        process.env.AGENTFLOW_WHATSAPP_AI_TURNS_PER_HOUR = "10";
+        process.env.AGENTFLOW_WHATSAPP_AI_DAILY_BUDGETS = JSON.stringify({ [a]: 20 });
+        await storeWhatsAppDelivery(client, [
+          { ...event, id: "wamid.budget.1", sender: "1234567894" },
+          { ...event, id: "wamid.budget.2", sender: "1234567895" },
+        ], [route]);
+        const sources = await withTenant(request, permission, ({ tx }) =>
+          tx.select().from(schema.messages).where(inArray(schema.messages.externalMessageId, ["wamid.budget.1", "wamid.budget.2"])));
+        let ambiguousCalls = 0;
+        const ambiguous = { key: "synthetic", send: (async () => {
+          ambiguousCalls++;
+          throw new Error("synthetic transport failure");
+        }) as typeof fetch };
+        await Promise.all(sources.map(message => prepareWhatsAppReply(client, route, message.id, ambiguous)));
+        assert.equal(ambiguousCalls, 1);
+        await withTenant(request, permission, async ({ tx }) => {
+          const holds = await tx.select().from(schema.whatsappAiAttempts)
+            .where(inArray(schema.whatsappAiAttempts.sourceMessageId, sources.map(message => message.id)));
+          assert.equal(holds.length, 1);
+          assert.equal(holds[0].state, "uncertain");
+          assert.equal(holds[0].reservedCost, 18);
+          assert.equal(holds[0].estimatedCost, null);
+        });
       } finally {
         for (const [key, value] of previous) {
           if (value === undefined) delete process.env[key];

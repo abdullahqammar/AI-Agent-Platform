@@ -21,7 +21,7 @@ async function WorkspaceList() {
       if (!(error instanceof TenantAccessDenied)) throw error;
     }
   }
-  return <EntryShell><h1>Your workspaces</h1><ul>{workspaces.map(({ business, role }) => <li key={business.id}><Link href={`/dashboard?businessId=${business.id}`}>{business.name}</Link> · {role}</li>)}</ul><Link href="/workspaces/new">Create a workspace</Link>{platformAdmin && <p><Link href="/admin/settings/site-identity">Platform settings</Link></p>}</EntryShell>;
+  return <EntryShell><h1>Your workspaces</h1><ul>{workspaces.map(({ business, role }) => <li key={business.id}><Link href={`/dashboard?businessId=${business.id}`}>{business.name}</Link> · {role}</li>)}</ul><Link href="/workspaces/new">Create a workspace</Link>{platformAdmin && <p><Link href="/admin/settings/site-identity">Platform settings</Link> · <Link href="/admin/whatsapp-usage">WhatsApp AI usage</Link></p>}</EntryShell>;
 }
 
 export default function Page() {

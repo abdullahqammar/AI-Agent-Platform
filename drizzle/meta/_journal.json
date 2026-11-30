@@ -141,6 +141,13 @@
       "when": 1796018622416,
       "tag": "0019_whatsapp_ai_attempt_leases",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796018802099,
+      "tag": "0020_whatsapp_ai_cost_reservations",
+      "breakpoints": true
     }
   ]
 }

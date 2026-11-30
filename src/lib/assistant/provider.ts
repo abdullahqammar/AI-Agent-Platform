@@ -12,6 +12,8 @@ export class LocalProviderError extends Error {
   }
 }
 
+export const maxAssistantOutputTokens = 600;
+
 const output = z.strictObject({
   answer: z.string().trim().min(1).max(6000),
   handoff: z.boolean(),
@@ -37,7 +39,7 @@ export async function generateAnswer(
   const selected = (relevant.length ? relevant : ranked).slice(0, 4);
   const payload = {
     model: config.model,
-    max_completion_tokens: 600,
+    max_completion_tokens: maxAssistantOutputTokens,
     response_format: { type: "json_object" },
     messages: [
       {
@@ -78,7 +80,7 @@ export async function generateAnswer(
       ...(!local ? { Authorization: `Bearer ${key}` } : {}),
       "Content-Type": "application/json",
     },
-    body: JSON.stringify(local ? { model: config.model, messages: payload.messages, response_format: payload.response_format, max_tokens: 600 } : payload),
+    body: JSON.stringify(local ? { model: config.model, messages: payload.messages, response_format: payload.response_format, max_tokens: maxAssistantOutputTokens } : payload),
   }).catch((error: unknown) => {
     if (local) throw new LocalProviderError(error instanceof Error && error.name === "TimeoutError" ? "timeout" : "offline");
     throw error;

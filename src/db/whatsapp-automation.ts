@@ -1,7 +1,8 @@
 import type { createConnection } from "./connection.ts";
 import { assistantConfig, modelCatalog } from "../lib/assistant/config.ts";
-import { generateAnswer } from "../lib/assistant/provider.ts";
+import { generateAnswer, maxAssistantOutputTokens } from "../lib/assistant/provider.ts";
 import { whatsappAutomationEnabled, whatsappAutomationLimit } from "../lib/whatsapp/automation.ts";
+import { costMicros, whatsappPriceConfiguration } from "../lib/whatsapp/pricing.ts";
 import type { WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
 
 export async function prepareWhatsAppReply(
@@ -66,16 +67,36 @@ export async function prepareWhatsAppReply(
       where business_id=${route.businessId} and action='whatsapp.automation.attempt'
         and created_at >= now()-interval '1 hour'`;
     if (usage.turns >= whatsappAutomationLimit()) return handoff();
+    const pricing = whatsappPriceConfiguration(route.businessId, config.data.model);
+    if (!pricing) return handoff();
+    const reserve = costMicros({ input: pricing.price.inputCeiling, output: maxAssistantOutputTokens }, pricing.price);
+    const [budget] = await tx`select coalesce(sum(coalesce(estimated_cost_micros,reserved_cost_micros,0)),0)::text as consumed,
+      coalesce(bool_or(estimated_cost_micros > reserved_cost_micros),false) as exceeded
+      from whatsapp_ai_attempts where business_id=${route.businessId}
+        and created_at >= date_trunc('day', now() at time zone 'UTC') at time zone 'UTC'`;
+    if (budget.exceeded || BigInt(budget.consumed) + BigInt(reserve) > BigInt(pricing.budget)) return handoff();
     await tx`insert into audit_events(business_id,action,target_id)
       values(${route.businessId},'whatsapp.automation.attempt',${source.thread})`;
-    await tx`insert into whatsapp_ai_attempts(business_id,source_message_id,agent_id,model,state,lease_until)
-      values(${route.businessId},${inboundId},${agentId},${config.data.model},'running',clock_timestamp()+interval '60 seconds')`;
-    return { state: "claimed" as const, source, config: config.data, history: [...history].reverse() };
+    await tx`insert into whatsapp_ai_attempts(business_id,source_message_id,agent_id,model,state,lease_until,
+        price_version,input_rate_micros_per_million,output_rate_micros_per_million,reserved_cost_micros)
+      values(${route.businessId},${inboundId},${agentId},${config.data.model},'running',clock_timestamp()+interval '60 seconds',
+        ${pricing.price.version},${pricing.price.inputRate},${pricing.price.outputRate},${reserve})`;
+    return { state: "claimed" as const, source, config: config.data, history: [...history].reverse(), price: pricing.price };
   });
   if (!claim || claim.state !== "claimed") return claim;
 
   const { source, config, history } = claim;
-  const reply = await generateAnswer(config, history, String(source.body), model.send, model.key).catch(() => null);
+  let contacted = false;
+  const boundedSend: typeof fetch = async (url, init) => {
+    // Conservatively bound prompt bytes and leave allowance for provider framing.
+    if (Buffer.byteLength(String(init?.body ?? "")) + 1024 > claim.price.inputCeiling) throw new Error("Prompt exceeds reservation");
+    contacted = true;
+    return model.send(url, init);
+  };
+  const reply = await generateAnswer(config, history, String(source.body), boundedSend, model.key).catch(() => null);
+  const estimated = reply
+    ? costMicros({ input: reply.usage.inputTokens, output: reply.usage.outputTokens }, claim.price)
+    : contacted ? null : 0;
   return client.begin(async tx => {
     await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
     const [current] = await tx`select c.needs_human,c.automation_epoch,c.closed_at,a.active,
@@ -85,7 +106,8 @@ export async function prepareWhatsAppReply(
       from conversations c join agents a on a.business_id=c.business_id and a.id=c.agent_id
       where c.id=${source.thread} for update of c for share of a`;
     const [attempt] = await tx`update whatsapp_ai_attempts
-      set state=${reply ? 'finished' : 'uncertain'},
+      set state=${reply || !contacted ? 'finished' : 'uncertain'},
+          estimated_cost_micros=${estimated},
           input_tokens=${reply?.usage.inputTokens ?? null},output_tokens=${reply?.usage.outputTokens ?? null}
       where source_message_id=${inboundId} and state='running' and lease_until>clock_timestamp() returning source_message_id`;
     if (!attempt || !current || current.needs_human || current.closed_at ||

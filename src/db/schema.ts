@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
-  boolean, check, foreignKey, index, integer, jsonb, pgEnum, pgTable,
+  bigint, boolean, check, foreignKey, index, integer, jsonb, pgEnum, pgTable,
   text, timestamp, unique, uniqueIndex, uuid,
 } from "drizzle-orm/pg-core";
 
@@ -298,6 +298,11 @@ export const whatsappAiAttempts = pgTable("whatsapp_ai_attempts", {
   leaseUntil: instant("lease_until").notNull(),
   inputTokens: integer("input_tokens"),
   outputTokens: integer("output_tokens"),
+  priceVersion: text("price_version"),
+  inputRate: bigint("input_rate_micros_per_million", { mode: "number" }),
+  outputRate: bigint("output_rate_micros_per_million", { mode: "number" }),
+  reservedCost: bigint("reserved_cost_micros", { mode: "number" }),
+  estimatedCost: bigint("estimated_cost_micros", { mode: "number" }),
 }, (t) => [
   foreignKey({ name: "whatsapp_ai_source_tenant_fk", columns: [t.businessId, t.sourceMessageId], foreignColumns: [messages.businessId, messages.id] }),
   foreignKey({ name: "whatsapp_ai_agent_tenant_fk", columns: [t.businessId, t.agentId], foreignColumns: [agents.businessId, agents.id] }),
