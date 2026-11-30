@@ -9,6 +9,8 @@ import { changeManagedWhatsAppService, provisionManagedWorkspace, registerWhatsA
 
 type Props = PageProps<"/admin/managed-workspaces">;
 
+const pageSize = 25;
+
 const featureLabels = {
   "local-inference": "Local inference",
   "whatsapp-automation": "WhatsApp automation",
@@ -32,15 +34,17 @@ function WorkspaceEntitlements({ businessId }: { businessId: string }) {
 async function ManagedWorkspaces({ searchParams }: Props) {
   const session = await verifiedSession();
   if (!session) notFound();
+  const { result, page: pageParam } = await searchParams;
+  const page = typeof pageParam === "string" && /^[1-9][0-9]{0,7}$/.test(pageParam) ? Number(pageParam) : 1;
   const routes = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES);
-  const workspaces = await getConnection().begin(async tx => {
+  const register = await getConnection().begin(async tx => {
     const [admin] = await tx`select 1 from platform_admins where user_id=${session.user.id}`;
     if (!admin) return null;
     const provisioned = await tx<{ business_id: string; created_date: string }[]>`
       select business_id,to_char(created_at at time zone 'UTC','YYYY-MM-DD') as created_date from managed_workspace_provisions
-      order by created_at desc,business_id limit 25`;
+      order by created_at desc,business_id limit ${pageSize + 1} offset ${(page - 1) * pageSize}`;
     const rows = [];
-    for (const provision of provisioned) {
+    for (const provision of provisioned.slice(0, pageSize)) {
       const businessId = provision.business_id;
       await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
       const [workspace] = await tx<{ name: string; draft: { accountId: string; phoneNumberId: string } | null; suspended: boolean }[]>`
@@ -60,12 +64,12 @@ async function ManagedWorkspaces({ searchParams }: Props) {
           !matched.some(channel => channel.phone === route.phoneNumberId)),
         credentialCount: matched.filter(channel => channel.credential_ref_set).length });
     }
-    return rows;
+    return { workspaces: rows, hasNext: provisioned.length > pageSize };
   });
-  if (!workspaces) notFound();
-  const { result } = await searchParams;
+  if (!register) notFound();
+  const { workspaces, hasNext } = register;
   return <main className="assistant-studio managed-console">
-    <Link href="/workspaces">Your workspaces</Link>
+    <Link href="/admin">Platform administration</Link>
     <h1>Managed workspaces</h1>
     <p>Ask the customer to sign in, open Your workspaces, and generate a managed setup code.</p>
     {result === "created" && <p role="status">Workspace created. The customer can open it from Your workspaces.</p>}
@@ -94,7 +98,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
     <section aria-labelledby="managed-register">
       <h2 id="managed-register">Recent managed workspaces</h2>
       <p>Entitlements come from deployment settings. Feature access also requires platform release and workspace preference.</p>
-      {workspaces.length === 0 ? <p>No managed workspaces have been provisioned yet.</p> : (
+      {workspaces.length === 0 ? <p>{page === 1 ? "No managed workspaces have been provisioned yet." : "No managed workspaces on this page."}</p> : (
         <ul className="whatsapp-received-list">
           {workspaces.map(workspace => <li key={workspace.businessId}>
             <strong>{workspace.name}</strong>
@@ -104,7 +108,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
               : workspace.hasDraft ? "WhatsApp setup draft saved · routing pending" : "WhatsApp setup pending"}</p>
             {workspace.available && <WorkspaceEntitlements businessId={workspace.businessId} />}
             {workspace.available && (
-              <form className="managed-service-control" action={changeManagedWhatsAppService.bind(null, workspace.businessId)}>
+              <form className="managed-service-control" action={changeManagedWhatsAppService.bind(null, workspace.businessId, page)}>
                 <span>{workspace.suspended ? "WhatsApp paused" : "WhatsApp service allowed"}</span>
                 <button name="action" value={workspace.suspended ? "resume" : "pause"}>
                   {workspace.suspended ? "Resume WhatsApp" : "Pause WhatsApp"}
@@ -112,7 +116,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
               </form>
             )}
             {workspace.canRegister && (
-              <form action={registerWhatsAppChannel.bind(null, workspace.businessId)}>
+              <form action={registerWhatsAppChannel.bind(null, workspace.businessId, page)}>
                 <button>Register WhatsApp channel</button>
               </form>
             )}
@@ -121,6 +125,10 @@ async function ManagedWorkspaces({ searchParams }: Props) {
           </li>)}
         </ul>
       )}
+      {(page > 1 || hasNext) && <nav aria-label="Managed workspace pages">
+        {page > 1 && <p><Link href={`?page=${page - 1}`}>Previous page</Link></p>}
+        {hasNext && <p><Link href={`?page=${page + 1}`}>Next page</Link></p>}
+      </nav>}
     </section>
     </div>
   </main>;
