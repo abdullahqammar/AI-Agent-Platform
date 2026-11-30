@@ -152,3 +152,10 @@ Before generation, configure a UTC-day workspace budget in `AGENTFLOW_WHATSAPP_A
 The workspace transaction lock serializes reservations. The worker reserves the configured input ceiling and maximum output, persists rates per attempt, and replaces the reservation with a provider-token estimate when usage is known. An uncertain attempt retains its reservation. An observed estimate above its reservation blocks further attempts for that UTC day. A local prompt-size guard includes an allowance for provider framing. This guard is a conservative estimate and needs provider-tokenization validation before treating it as an invoice-level spending guarantee.
 
 Platform admins can see rates, token totals, estimates and held reservations for configured WhatsApp workspaces at `/admin/whatsapp-usage`. The view checks platform authority and queries each workspace under its RLS scope. Legacy attempts without rates are flagged. Actual provider invoice reconciliation, charged-error reconciliation, and live budget validation remain launch requirements.
+
+
+## Managed workspace provisioning
+
+A signed-in customer can generate a 15-minute setup code for one workspace. The code is a domain-separated HMAC over a subject, random nonce and expiry. It authorizes workspace provisioning through an authenticated platform admin. The operator confirms the customer's account email independently. The current flow proves signed-in account control and does not verify mailbox ownership.
+
+The provisioning transaction locks the platform-admin record and code nonce, matches the code subject to the registered email, and reuses the existing workspace creation primitive. It records the operator and intended owner in a platform provisioning register and records a managed-creation event in the workspace. Only the matched customer gains an Owner membership. Code replay cannot create another workspace. Scope for verified channel activation, suspension and secure offboarding remains open.

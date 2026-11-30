@@ -514,6 +514,14 @@ export const platformAdmins = pgTable("platform_admins", {
   grantedAt: instant("granted_at").notNull().defaultNow(),
 });
 
+export const managedWorkspaceProvisions = pgTable("managed_workspace_provisions", {
+  requestId: uuid("request_id").primaryKey(),
+  businessId: uuid("business_id").notNull(),
+  ownerSubject: text("owner_subject").notNull(),
+  adminSubject: text("admin_subject").notNull(),
+  createdAt: createdAt(),
+}, (t) => [unique().on(t.businessId), index().on(t.createdAt)]);
+
 export const siteIdentityImages = pgTable("site_identity_images", {
   digest: text("digest").primaryKey(),
   png: text("png").notNull(),

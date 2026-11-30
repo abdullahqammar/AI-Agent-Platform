@@ -10,7 +10,7 @@ Complete signed webhook intake and durable deduplication before enabling real de
 
 | Milestone | Dependency | Acceptance |
 | --- | --- | --- |
-| Owner-assisted and self-service provisioning | Separate platform and workspace authority | One platform supports onboarding, suspension, revocation, entitlements, usage limits, and support without per-customer deployments |
+| Owner-assisted and self-service provisioning | Separate platform and workspace authority | Managed workspace creation uses a signed customer setup code and grants ownership only to the customer. Channel activation, suspension, revocation, entitlements and support controls remain launch work |
 | Core account and workspace isolation | Local auth and PostgreSQL | Registration, multi-business creation, switching and denial of foreign IDs in the browser and API |
 | First assistant and team controls | Workspace permissions | Live provider Q&A grounded in assigned sources, persisted handoff, invitations, revocation and role-specific UI/API tests |
 | Platform administration and Site Identity | Separate platform-admin authority | Audited asset replacement, safe fallback, metadata propagation and cache invalidation |
