@@ -17,7 +17,6 @@ export async function prepareWhatsAppReply(
   const agentId = route.agentId;
   if (!agentId || !whatsappAutomationEnabled(route)) return;
   const key = model.resolveKey ? await model.resolveKey() : model.key;
-  if (!key) return;
   const claim = await client.begin(async tx => {
     await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
     const service = await lockWhatsAppService(tx, route.businessId);
@@ -65,7 +64,7 @@ export async function prepareWhatsAppReply(
         values(${route.businessId},'whatsapp.automation.handoff',${source.thread})`;
       return { state: "handoff" as const };
     };
-    if (workspace.managed && !configuredManagedModel()) return handoff();
+    if (!key || (workspace.managed && !configuredManagedModel())) return handoff();
     const config = assistantConfig.safeParse(enforceManagedModel(source.settings, workspace.managed));
     if (!config.success || modelCatalog[config.data.model].provider !== "openai" ||
         typeof source.body !== "string" || source.body.length > 3000) return handoff();
@@ -100,7 +99,7 @@ export async function prepareWhatsAppReply(
         ${pricing.price.version},${pricing.price.inputRate},${pricing.price.outputRate},${reserve})`;
     return { state: "claimed" as const, serviceEpoch: service.epoch, source, config: config.data, history: [...history].reverse(), language, price: pricing.price };
   });
-  if (!claim || claim.state !== "claimed") return claim;
+  if (!key || !claim || claim.state !== "claimed") return claim;
 
   const { source, config, history } = claim;
   let contacted = false;

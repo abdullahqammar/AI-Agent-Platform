@@ -483,6 +483,22 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
             assert.equal((await tx.select().from(schema.whatsappAiAttempts)
               .where(eq(schema.whatsappAiAttempts.sourceMessageId, invalidSource.id))).length, 0);
           });
+          process.env.AGENTFLOW_MANAGED_AI_MODEL = "gpt-4.1-mini";
+          const missingKey = { ...event, id: "wamid.missing-key", sender: "1234567898" };
+          await storeWhatsAppDelivery(client, [missingKey], [route]);
+          const [missingKeySource] = await withTenant(request, permission, ({ tx }) =>
+            tx.select().from(schema.messages).where(eq(schema.messages.externalMessageId, missingKey.id)));
+          assert.deepEqual(await prepareWhatsAppReply(client, route, missingKeySource.id, {
+            resolveKey: async () => undefined,
+            send: async () => { contacted = true; throw new Error("Unexpected provider contact"); },
+          }), { state: "handoff" });
+          assert.equal(contacted, false);
+          await withTenant(request, permission, async ({ tx }) => {
+            const [thread] = await tx.select().from(schema.conversations).where(eq(schema.conversations.id, missingKeySource.conversationId));
+            assert.equal(thread.needsHuman, true);
+            assert.equal((await tx.select().from(schema.whatsappAiAttempts)
+              .where(eq(schema.whatsappAiAttempts.sourceMessageId, missingKeySource.id))).length, 0);
+          });
         } finally {
           if (previousModel === undefined) delete process.env.AGENTFLOW_MANAGED_AI_MODEL;
           else process.env.AGENTFLOW_MANAGED_AI_MODEL = previousModel;
