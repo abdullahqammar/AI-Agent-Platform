@@ -25,6 +25,14 @@ Act as the implementation engineer. The product owner is a vibe coder and should
 - Do not expand product scope or add features merely because they seem useful.
 - Distinguish clearly between implemented, locally tested, externally configured, and production-verified work.
 
+### Standing autonomous development directive
+
+- Use the master completion register, approved product blueprint, architecture, roadmap and security requirements to select the highest-priority actionable work. Prioritize a secure, commercially sellable WhatsApp chatbot, including Super Admin and managed provisioning. Independent Admin AI and advanced workforce capabilities follow in later stages.
+- Implement, test, review, fix and verify each milestone. Update the canonical documents with evidence, commit and push verified changes to the approved branch, confirm the remote revision and proceed to the next actionable requirement without waiting for routine approval.
+- Record external blockers and required Owner decisions in the master completion register. Complete independent preparation and testing, move to unblocked work and revisit blockers when dependencies become available.
+- Use relevant approved skills and report usable features, verification and remaining gaps. Continue within available execution limits until actionable work is exhausted, a critical issue prevents safe independent progress or the Owner asks to stop.
+- Owner authorization is required for external costs, purchases, live WhatsApp sends, credential disclosure and destructive production operations. Keep credentials out of reports and use local or mock verification for provider-dependent development.
+
 ## 3. Product boundaries
 
 AgentFlow is a configurable, industry-independent, multi-tenant SaaS platform for AI-powered business assistants, initially using the official WhatsApp Business Cloud API.

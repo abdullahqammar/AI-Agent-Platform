@@ -4,6 +4,8 @@ The launch target is one commercial SaaS serving isolated businesses, starting w
 
 **Priority:** P0 first paying customer, P1 subsequent commercial expansion, P2 longer-term platform. **Evidence:** implemented describes source code. Local means execution against the development stack. Mock means a simulated provider. Hosted, live-provider and commercial acceptance must be recorded separately. No row currently claims hosted, live-provider or commercial acceptance.
 
+Apply the standing autonomous development directive in [AGENTS.md](../AGENTS.md). Select the highest-priority unblocked requirement, verify and push each milestone, update acceptance evidence and continue. Record external blockers and Owner decisions here or in the master completion register, then proceed with independent work.
+
 | ID | Priority | Requirement and dependencies | Status and evidence | Acceptance and remaining blockers | Owner decision |
 | --- | --- | --- | --- | --- | --- |
 | AUTH-01 | P0 | Accounts, authentication, sessions. PostgreSQL and Better Auth | Local registration, sign-in, logout and outage sanitization passed | Verify hosted cookies, recovery, account verification, MFA and abuse controls | Approve mail and recovery policy |
