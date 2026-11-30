@@ -1,4 +1,4 @@
-import { configuredRoutes, decodeDelivery } from "../src/lib/whatsapp/delivery.ts";
+import { configuredRoutes, decodeDelivery, decodeReceipts } from "../src/lib/whatsapp/delivery.ts";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
@@ -53,4 +53,18 @@ test("delivery decoding keeps text messages and rejects malformed payloads", () 
   const route = { accountId: "12345", phoneNumberId: "98765", businessId: "73179cd5-eaf8-4cea-8f22-5cfa1742d201" };
   assert.deepEqual(configuredRoutes(JSON.stringify([route])), [route]);
   assert.deepEqual(configuredRoutes(JSON.stringify([route, route])), []);
+});
+
+
+test("receipt decoding supports optional opaque correlation without requiring it", () => {
+  const status = { id: "wamid.outbound", status: "read", recipient_id: "1234567890", timestamp: "1700000000" };
+  const wrapped = (value: unknown) => Buffer.from(JSON.stringify({
+    object: "whatsapp_business_account", entry: [{ id: "12345", changes: [{ field: "messages",
+      value: { metadata: { phone_number_id: "98765" }, statuses: [value] } }] }],
+  }));
+  assert.equal(decodeReceipts(wrapped(status))?.[0].messageId, undefined);
+  assert.equal(decodeReceipts(wrapped(status))?.[0].state, "read");
+  const messageId = "73179cd5-eaf8-4ce0-8f22-5cfa1742d201";
+  assert.equal(decodeReceipts(wrapped({ ...status, biz_opaque_callback_data: messageId }))?.[0].messageId, messageId);
+  assert.deepEqual(decodeReceipts(wrapped({ ...status, status: "future-status" })), []);
 });

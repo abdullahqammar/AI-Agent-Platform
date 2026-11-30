@@ -5,7 +5,7 @@ export type WhatsAppSendResult =
   | { state: "blocked" | "uncertain" };
 
 export async function sendWhatsAppText(
-  input: { phoneNumberId: string; recipient: string; body: string; token: string; graphVersion: string },
+  input: { phoneNumberId: string; recipient: string; body: string; messageId?: string; token: string; graphVersion: string },
   send: typeof fetch = fetch,
 ): Promise<WhatsAppSendResult> {
   if (!/^v\d{1,3}\.\d{1,2}$/.test(input.graphVersion) || !/^\d{5,32}$/.test(input.phoneNumberId) ||
@@ -18,7 +18,7 @@ export async function sendWhatsAppText(
       headers: { Authorization: `Bearer ${input.token}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         messaging_product: "whatsapp", recipient_type: "individual", to: input.recipient,
-        type: "text", text: { body: input.body },
+        type: "text", text: { body: input.body }, biz_opaque_callback_data: input.messageId,
       }),
     });
     if ([400, 401, 403, 404, 429].includes(response.status)) return { state: "blocked" };

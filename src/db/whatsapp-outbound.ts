@@ -45,11 +45,13 @@ export async function dispatchWhatsAppReply(
   let outcome: WhatsAppSendResult = { state: "blocked" };
   const token = await options.resolveCredential(job.credentialRef).catch(() => undefined);
   if (token) outcome = await sendWhatsAppText({
-    phoneNumberId: route.phoneNumberId, recipient: job.recipient, body: job.body, token,
+    phoneNumberId: route.phoneNumberId, recipient: job.recipient, body: job.body, messageId, token,
     graphVersion: options.graphVersion,
   }, options.send);
   await client.begin(async tx => {
     await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
+    const [pending] = await tx`select state from whatsapp_outbox where message_id=${messageId} for update`;
+    if (pending?.state !== "uncertain") return;
     if (outcome.state === "accepted") {
       await tx`update messages set external_message_id=${outcome.providerMessageId} where id=${messageId}`;
       await tx`insert into message_delivery_events (business_id,message_id,status,occurred_at)

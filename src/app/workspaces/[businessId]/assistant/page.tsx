@@ -49,7 +49,10 @@ async function Studio({ params, searchParams }: Props) {
     const selected = threads.find((t) => t.id === thread);
     const messages = selected
       ? await tx.execute(
-          sql`select m.id,m.direction,m.body,m.usage,m.knowledge_indexes,m.staff_membership_id,s.display_name,o.state as whatsapp_state from messages m left join whatsapp_outbox o on o.business_id=m.business_id and o.message_id=m.id left join business_memberships s on s.business_id=m.business_id and s.id=m.staff_membership_id where m.conversation_id=${thread} order by m.occurred_at,m.id`,
+          sql`select m.id,m.direction,m.body,m.usage,m.knowledge_indexes,m.staff_membership_id,s.display_name,coalesce((select e.status::text from message_delivery_events e
+            where e.business_id=m.business_id and e.message_id=m.id
+            order by case e.status when 'read' then 4 when 'delivered' then 3 when 'failed' then 2 when 'sent' then 1 else 0 end desc,
+              e.occurred_at desc limit 1),o.state) as whatsapp_state from messages m left join whatsapp_outbox o on o.business_id=m.business_id and o.message_id=m.id left join business_memberships s on s.business_id=m.business_id and s.id=m.staff_membership_id where m.conversation_id=${thread} order by m.occurred_at,m.id`,
         )
       : [];
     const [assignment] = selected?.needs_human ? await tx.execute(sql`select id from conversation_assignments

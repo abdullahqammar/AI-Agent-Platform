@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { createConnection } from "../src/db/connection.ts";
 import * as schema from "../src/db/schema.ts";
+import { storeWhatsAppReceipts } from "../src/db/whatsapp-receipts.ts";
 import { dispatchWhatsAppReply } from "../src/db/whatsapp-outbound.ts";
 import { storeWhatsAppDelivery } from "../src/db/whatsapp-inbound.ts";
 import { createTenantAccess, TenantAccessDenied } from "../src/db/tenant.ts";
@@ -228,6 +229,23 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
       await withTenant(request, permission, async ({ tx }) => {
         const rows = await tx.select().from(schema.whatsappOutbox);
         assert.deepEqual(ids.map(id => rows.find(row => row.messageId === id)?.state), ["accepted", "uncertain", "blocked"]);
+      });
+      const receipt = { accountId: route.accountId, phoneNumberId: phone, providerMessageId: "wamid.reconciled",
+        messageId: ids[1], recipient: "1234567890", state: "delivered" as const, occurredAt: new Date() };
+      await storeWhatsAppReceipts(client, [{ ...receipt, recipient: "1234567891" }], [route]);
+      await storeWhatsAppReceipts(client, [receipt], [{ ...route, businessId: b }]);
+      await withTenant(request, permission, async ({ tx }) => {
+        const [unresolved] = await tx.select().from(schema.whatsappOutbox).where(eq(schema.whatsappOutbox.messageId, ids[1]));
+        assert.equal(unresolved.state, "uncertain");
+      });
+      await Promise.all([storeWhatsAppReceipts(client, [receipt], [route]), storeWhatsAppReceipts(client, [receipt], [route])]);
+      await withTenant(request, permission, async ({ tx }) => {
+        const [resolved] = await tx.select().from(schema.whatsappOutbox).where(eq(schema.whatsappOutbox.messageId, ids[1]));
+        assert.equal(resolved.state, "accepted");
+        const [message] = await tx.select().from(schema.messages).where(eq(schema.messages.id, ids[1]));
+        assert.equal(message.externalMessageId, receipt.providerMessageId);
+        const history = await tx.select().from(schema.messageDeliveryEvents).where(eq(schema.messageDeliveryEvents.messageId, ids[1]));
+        assert.deepEqual(history.map(event => event.status), ["delivered"]);
       });
     });
 

@@ -1,6 +1,7 @@
 import { getConnection } from "@/db/connection";
+import { storeWhatsAppReceipts } from "@/db/whatsapp-receipts";
 import { storeWhatsAppDelivery } from "@/db/whatsapp-inbound";
-import { configuredRoutes, decodeDelivery } from "@/lib/whatsapp/delivery";
+import { configuredRoutes, decodeDelivery, decodeReceipts } from "@/lib/whatsapp/delivery";
 import { readWhatsappWebhookBody, whatsappChallenge, whatsappSignatureValid } from "@/lib/whatsapp/webhook";
 
 const headers = { "Cache-Control": "no-store" };
@@ -21,10 +22,13 @@ export async function POST(request: Request) {
     return new Response(null, { status: 401, headers });
   }
   const events = decodeDelivery(body);
-  if (!events) return new Response(null, { status: 400, headers });
-  if (events.length === 0) return new Response(null, { status: 200, headers });
+  const receipts = decodeReceipts(body);
+  if (!events || !receipts) return new Response(null, { status: 400, headers });
+  if (events.length === 0 && receipts.length === 0) return new Response(null, { status: 200, headers });
   try {
-    await storeWhatsAppDelivery(getConnection(), events, configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES));
+    const routes = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES);
+    if (events.length) await storeWhatsAppDelivery(getConnection(), events, routes);
+    if (receipts.length) await storeWhatsAppReceipts(getConnection(), receipts, routes);
     return new Response(null, { status: 200, headers });
   } catch {
     return new Response(null, { status: 503, headers });
