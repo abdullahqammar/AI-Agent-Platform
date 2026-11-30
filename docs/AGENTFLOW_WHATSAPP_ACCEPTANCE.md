@@ -6,6 +6,18 @@ Use a disposable AgentFlow PostgreSQL database and apply migrations with the exi
 
 Run the worker with both provider operation flags absent or set to false to exercise startup, polling and SIGTERM handling without contacting providers. Use an explicitly configured synthetic workspace route. The process logs aggregate progress and polling errors. Use a supervisor to restart the process after host or worker failure.
 
+## Database restore exercise
+
+The local PostgreSQL 18.4 drill used a disposable instance, applied the repository migrations to a fresh database, seeded two synthetic businesses, and restored a custom-format dump into a separate empty database. The checks compared migration journals, recovered both fixture rows, confirmed forced row-level security and verified that the restricted runtime role saw zero businesses without tenant context and only its selected business with tenant context.
+
+Repeat the restore exercise in approved staging before launch:
+
+1. Record the deployed revision, PostgreSQL version, migration journal, backup timestamp and the recovery objectives. Verify the backup can be retrieved and decrypted by authorized operators.
+2. Restore into an empty isolated database using the approved restore role. Keep traffic, webhooks, workers and provider calls disabled. Restore approved role definitions and policies. Use separate protected configuration to supply required encryption key versions. Keep the key material out of the database backup.
+3. Verify schema ownership, the migration journal, forced RLS, the restricted runtime role and synthetic cross-workspace separation. Check that the application can read the restored data and that encrypted records can be decrypted using approved test credentials without calling providers.
+4. Inspect queued and uncertain outbound deliveries and held reservations before enabling any workers. Reconcile records against provider evidence before authorizing processing. Record restore time, recoverable data age, discrepancies and the cutover decision.
+5. Keep the original database available until the restore is accepted. Roll back by routing to the previously approved database only after comparing writes made since cutover. Keep failed restores isolated.
+
 ## Prerequisites for an authorized live pilot
 
 - Use an approved Meta test app, test WhatsApp Business account, test number and opted-in test recipient. Verify current eligibility, app permissions, Tech Provider or Embedded Signup requirements, messaging rules, regional restrictions and pricing from Meta before enabling customer traffic.
