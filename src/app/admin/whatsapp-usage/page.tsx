@@ -5,11 +5,12 @@ import { getConnection } from "@/db/connection";
 import { readUncertainWhatsAppCosts } from "@/db/whatsapp-cost-reconciliation";
 import { verifiedSession } from "@/lib/workspace";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
+import { whatsappDailyBudget } from "@/lib/whatsapp/pricing";
 
 const currency = new Intl.NumberFormat("en-US", {
   style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6,
 });
-const usd = (micros: string) => currency.format(Number(micros) / 1_000_000);
+const usd = (micros: number | string | bigint) => currency.format(Number(micros) / 1_000_000);
 
 async function Usage() {
   const session = await verifiedSession();
@@ -20,14 +21,14 @@ async function Usage() {
     if (!admin) return null;
     const groups = [];
     const unresolved = [];
+    const budgets = [];
     const workspaceIds = new Set(configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).map(route => route.businessId));
     for (const workspaceId of workspaceIds) {
       await tx`select set_config('agentflow.business_id', ${workspaceId}, true)`;
+      const [workspace] = await tx<{ name: string }[]>`select name from businesses where id=${workspaceId}`;
+      if (!workspace) continue;
       const summary = await readUncertainWhatsAppCosts(tx, workspaceId);
-      if (summary.uncertain_attempts > 0) {
-        const [workspace] = await tx<{ name: string }[]>`select name from businesses where id=${workspaceId}`;
-        if (workspace) unresolved.push({ workspaceId, name: workspace.name, ...summary });
-      }
+      if (summary.uncertain_attempts > 0) unresolved.push({ workspaceId, name: workspace.name, ...summary });
       const usage = await tx<{
         business: string; assistant_id: string; assistant: string; model: string; price_version: string | null; attempts: number;
         input_tokens: string; output_tokens: string; estimated: string; held: string; unpriced: number;
@@ -42,17 +43,34 @@ async function Usage() {
         join agents a on a.business_id=t.business_id and a.id=t.agent_id
         where t.business_id=${workspaceId} and t.created_at >= date_trunc('day', now() at time zone 'UTC') at time zone 'UTC'
         group by b.id,a.id,b.name,a.name,t.model,t.price_version order by b.name,a.name,t.model,t.price_version`;
+      budgets.push({
+        workspaceId,
+        name: workspace.name,
+        limit: whatsappDailyBudget(workspaceId),
+        recorded: usage.reduce((total, row) => total + BigInt(row.estimated) + BigInt(row.held), BigInt(0)),
+      });
       groups.push(...usage.map(row => ({ ...row, key: `${workspaceId}-${row.assistant_id}-${row.model}-${row.price_version}` })));
     }
     unresolved.sort((a, b) => a.name.localeCompare(b.name) || a.workspaceId.localeCompare(b.workspaceId));
-    return { groups, unresolved };
+    budgets.sort((a, b) => a.name.localeCompare(b.name) || a.workspaceId.localeCompare(b.workspaceId));
+    return { groups, unresolved, budgets };
   });
   if (!report) notFound();
 
   return <main className="assistant-studio">
-    <Link href="/workspaces">Your workspaces</Link>
+    <Link href="/admin">Platform administration</Link>
     <h1>WhatsApp AI usage</h1>
     <p>Today in UTC across configured WhatsApp workspaces. Costs reflect configured rates and recorded usage.</p>
+    <section aria-labelledby="daily-budgets">
+      <h2 id="daily-budgets">Daily AI budgets</h2>
+      <p>Today’s recorded usage includes estimates and outstanding reservations. A configured budget is required for automatic replies.</p>
+      {report.budgets.length === 0 ? <p>No configured WhatsApp workspaces.</p> : <ul>
+        {report.budgets.map(row => <li key={row.workspaceId}>
+          <strong>{row.name}</strong>
+          <p>{usd(row.recorded)} recorded · {row.limit === undefined ? "No valid budget configured" : `${usd(row.limit)} daily limit`}</p>
+        </li>)}
+      </ul>}
+    </section>
     {report.groups.length === 0 ? <p>No WhatsApp AI attempts recorded today.</p> : report.groups.map(row => (
       <section key={row.key}>
         <h2>{row.business} · {row.assistant}</h2>

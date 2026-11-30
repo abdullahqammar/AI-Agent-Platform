@@ -7,14 +7,23 @@ const schedule = z.object({
   inputCeiling: z.number().int().min(1024).max(2_000_000),
 });
 
-export function whatsappPriceConfiguration(businessId: string, model: string) {
+export function whatsappDailyBudget(businessId: string) {
   try {
     const budgets = z.record(z.uuid(), z.number().int().positive().max(1_000_000_000_000))
       .parse(JSON.parse(process.env.AGENTFLOW_WHATSAPP_AI_DAILY_BUDGETS ?? "{}"));
+    return Object.hasOwn(budgets, businessId) ? budgets[businessId] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function whatsappPriceConfiguration(businessId: string, model: string) {
+  const budget = whatsappDailyBudget(businessId);
+  if (budget === undefined) return undefined;
+  try {
     const prices = z.record(z.string(), schedule).parse(JSON.parse(process.env.AGENTFLOW_WHATSAPP_AI_PRICES ?? "{}"));
-    const budget = Object.hasOwn(budgets, businessId) ? budgets[businessId] : undefined;
     const price = Object.hasOwn(prices, model) ? prices[model] : undefined;
-    return budget && price ? { budget, price } : undefined;
+    return price ? { budget, price } : undefined;
   } catch {
     return undefined;
   }
