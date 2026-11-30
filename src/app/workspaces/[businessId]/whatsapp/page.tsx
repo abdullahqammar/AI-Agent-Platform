@@ -6,6 +6,8 @@ import { Suspense } from "react";
 import { TenantAccessDenied } from "@/db";
 import { agents, businesses } from "@/db/schema";
 import { withWorkspaceRoles } from "../assistant/store";
+import { openCredential } from "@/lib/assistant/credential-vault";
+import { whatsappCredentialRef } from "@/lib/whatsapp/credentials";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
 import { saveWhatsAppCredential, saveWhatsAppSetup } from "./actions";
 
@@ -23,9 +25,9 @@ async function Setup({ params, searchParams }: Props) {
         and ${agents.active} and ${agents.publishedVersion} is not null)`,
     })
       .from(businesses).where(eq(businesses.id, businessId));
-    const channels = await tx.execute<{ id: string; phone: string; stored: boolean; encrypted: boolean; referenced: boolean; assigned_agents: string[]; inbound_recorded: boolean; delivery_recorded: boolean }>(sql`
+    const credentialRows = await tx.execute<{ id: string; phone: string; stored: boolean; encrypted_key: string | null; key_version: string | null; referenced: boolean; assigned_agents: string[]; inbound_recorded: boolean; delivery_recorded: boolean }>(sql`
       select c.id,c.external_account_id as phone,s.channel_id is not null as stored,
-        s.encrypted_key is not null as encrypted,c.credential_ref is not null as referenced,
+        s.encrypted_key,s.key_version,c.credential_ref is not null as referenced,
         array(select a.id::text from agent_channels ac
           join agents a on a.business_id=ac.business_id and a.id=ac.agent_id
           where ac.business_id=c.business_id and ac.channel_id=c.id and a.active and a.published_version is not null) as assigned_agents,
@@ -40,6 +42,11 @@ async function Setup({ params, searchParams }: Props) {
       from channel_connections c left join whatsapp_channel_credentials s
         on s.business_id=c.business_id and s.channel_id=c.id
       where c.business_id=${businessId} and c.provider='whatsapp' order by c.created_at,c.id`);
+    const channels = credentialRows.map(({ encrypted_key, key_version, ...channel }) => ({
+      ...channel,
+      encrypted: encrypted_key !== null,
+      readable: Boolean(encrypted_key && openCredential(whatsappCredentialRef(businessId, channel.id), { encrypted_key, key_version })),
+    }));
     return { business, channels };
   }).catch((error: unknown) => {
     if (error instanceof TenantAccessDenied) notFound();
@@ -116,7 +123,7 @@ async function Setup({ params, searchParams }: Props) {
           {credential === "unavailable" && <p role="alert">Credential encryption is unavailable.</p>}
           {manageable.map(channel => <section key={channel.id} className="channel-credential-entry">
             <h3>Phone number ID ending in {channel.phone.slice(-4)}</h3>
-            <p>{channel.encrypted ? "Encrypted credential stored" : channel.stored ? "Revoked" : channel.referenced ? "Deployment credential reference present" : "No credential stored"}</p>
+            <p>{channel.encrypted ? (channel.readable ? "Encrypted credential stored and readable" : "Stored credential cannot be decrypted") : channel.stored ? "Revoked" : channel.referenced ? "Deployment credential reference present" : "No credential stored"}</p>
             {routes.some(route => route.phoneNumberId === channel.phone) && (
               <form action={saveWhatsAppCredential.bind(null, businessId, channel.id)}>
                 <label>New WhatsApp token<input type="password" name="token" required maxLength={2048} autoComplete="off" /></label>
