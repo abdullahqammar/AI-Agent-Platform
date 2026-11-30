@@ -1,5 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { readPlatformOpenAIKey } from "../src/db/platform-ai-credentials.ts";
+import { purgeExpiredCustomerPreferences } from "../src/db/customer-preference-retention.ts";
+import { preferenceRetentionDays } from "../src/lib/whatsapp/preferences.ts";
 import { createConnection } from "../src/db/connection.ts";
 import { runWhatsAppCycle } from "../src/db/whatsapp-worker.ts";
 import { configuredRoutes } from "../src/lib/whatsapp/delivery.ts";
@@ -21,6 +23,7 @@ if (process.argv.length !== 3 || process.argv[2] !== "--run" || !routes.length |
     process.once(signal, () => shutdown.abort());
   }
   let delay = 1000;
+  let nextRetentionSweep = 0;
   console.log("AgentFlow WhatsApp worker started.", { routes: routes.length, allowSend, allowModel });
   try {
     while (!shutdown.signal.aborted) {
@@ -31,6 +34,12 @@ if (process.argv.length !== 3 || process.argv[2] !== "--run" || !routes.length |
           model: allowModel ? { resolveKey: () => readPlatformOpenAIKey(client), send: fetch } : undefined,
         });
         if (stats.recovered || stats.generation || stats.dispatch) console.log("WhatsApp worker progress.", stats);
+        if (process.env.AGENTFLOW_PURGE_EXPIRED_CUSTOMER_PREFERENCES === "true" && preferenceRetentionDays() &&
+            Date.now() >= nextRetentionSweep && !shutdown.signal.aborted) {
+          const purged = await purgeExpiredCustomerPreferences(client, routes.map(route => route.businessId), shutdown.signal);
+          if (purged) console.log("Expired customer preferences removed.", { purged });
+          nextRetentionSweep = Date.now() + 60_000;
+        }
         delay = 1000;
       } catch {
         delay = Math.min(delay * 2, 30000);

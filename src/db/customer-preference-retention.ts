@@ -1,0 +1,28 @@
+import type { createConnection } from "./connection.ts";
+
+export async function purgeExpiredCustomerPreferences(
+  client: ReturnType<typeof createConnection>,
+  workspaceIds: Iterable<string>,
+  signal?: AbortSignal,
+): Promise<number> {
+  let purged = 0;
+  for (const businessId of new Set(workspaceIds)) {
+    if (signal?.aborted) break;
+    const removed = await client.begin(async tx => {
+      await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
+      return tx`
+        with expired as (
+          select id from whatsapp_customer_preferences
+          where business_id=${businessId} and expires_at<=clock_timestamp()
+          order by expires_at,id limit 50 for update skip locked
+        ), removed as (
+          delete from whatsapp_customer_preferences p using expired
+          where p.business_id=${businessId} and p.id=expired.id returning p.id
+        )
+        insert into audit_events(business_id,action,target_id)
+        select ${businessId},'whatsapp.preference.expired',id from removed returning id`;
+    });
+    purged += removed.length;
+  }
+  return purged;
+}

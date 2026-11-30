@@ -1,3 +1,4 @@
+import { purgeExpiredCustomerPreferences } from "../src/db/customer-preference-retention.ts";
 import { sealCredential } from "../src/lib/assistant/credential-vault.ts";
 import { resolveWhatsAppCredential, whatsappCredentialRef } from "../src/lib/whatsapp/credentials.ts";
 import assert from "node:assert/strict";
@@ -424,6 +425,26 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           return tx`select id from assistant_learning_signals`;
         });
         assert.equal(foreignSignals.length, 0);
+        await withTenant(request, permission, async ({ tx, membershipId }) => {
+          const [thread] = await tx.select().from(schema.conversations).where(eq(schema.conversations.id, gapSource.conversationId));
+          await tx.insert(schema.whatsappCustomerPreferences).values({
+            businessId: a, customerId: thread.customerId, channelId: thread.channelId, agentId: ownAgent,
+            language: "ur", reviewedBy: membershipId, expiresAt: new Date(Date.now() - 1000),
+          });
+          await tx.update(schema.whatsappCustomerPreferences).set({ expiresAt: new Date(Date.now() + 600000) })
+            .where(eq(schema.whatsappCustomerPreferences.customerId,
+              (await tx.select().from(schema.conversations).where(eq(schema.conversations.id, source.conversationId)))[0].customerId));
+        });
+        assert.equal(await purgeExpiredCustomerPreferences(client, [b]), 0);
+        const sweeps = await Promise.all([purgeExpiredCustomerPreferences(client, [a]), purgeExpiredCustomerPreferences(client, [a])]);
+        assert.equal(sweeps.reduce((total, count) => total + count, 0), 1);
+        await withTenant(request, permission, async ({ tx }) => {
+          assert.equal((await tx.select().from(schema.whatsappCustomerPreferences)).length, 1);
+          assert.equal((await tx.select().from(schema.messages).where(eq(schema.messages.id, gapSource.id))).length, 1);
+          const events = await tx.select().from(schema.auditEvents).where(eq(schema.auditEvents.action, "whatsapp.preference.expired"));
+          assert.equal(events.length, 1);
+        });
+
       } finally {
         for (const [key, value] of previous) {
           if (value === undefined) delete process.env[key];
