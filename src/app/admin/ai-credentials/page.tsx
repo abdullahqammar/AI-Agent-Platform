@@ -12,18 +12,27 @@ type Props = PageProps<"/admin/ai-credentials">;
 async function Credentials({ searchParams }: Props) {
   const session = await verifiedSession();
   if (!session) notFound();
-  const state = await getConnection().begin(async tx => {
+  const credentials = await getConnection().begin("read only", async tx => {
     const [admin] = await tx`select 1 from platform_admins where user_id=${session.user.id}`;
     if (!admin) return null;
     const [stored] = await tx`select encrypted_key is not null as present from platform_ai_credentials where provider='openai'`;
-    return stored ? stored.present ? "Encrypted key stored" : "Revoked" :
+    const state = stored ? stored.present ? "Encrypted key stored" : "Revoked" :
       process.env.AGENTFLOW_OPENAI_KEY ? "Deployment key configured" : "No key configured";
+    const history = await tx<{
+      id: string; operator: string; operation: "rotate" | "revoke"; occurred_at: string;
+    }[]>`
+      select id,actor_subject as operator,operation,
+        to_char(created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') as occurred_at
+      from platform_ai_credential_events
+      where provider='openai' and operation in ('rotate','revoke')
+      order by created_at desc,id desc limit 25`;
+    return { state, history };
   });
-  if (!state) notFound();
+  if (!credentials) notFound();
   const model = configuredManagedModel();
   const { result } = await searchParams;
   return <main className="assistant-studio">
-    <Link href="/workspaces">Your workspaces</Link>
+    <Link href="/admin">Platform administration</Link>
     <h1>AI credentials</h1>
     <section aria-labelledby="managed-model">
       <h2 id="managed-model">Managed assistant model</h2>
@@ -34,7 +43,7 @@ async function Credentials({ searchParams }: Props) {
     </section>
     <section aria-labelledby="openai-credential">
       <h2 id="openai-credential">OpenAI platform key</h2>
-      <p>{state}</p>
+      <p>{credentials.state}</p>
       <p>Managed assistants use this platform connection. Saving a key does not test it or send a request.</p>
       {result === "saved" && <p role="status">Encrypted key saved.</p>}
       {result === "revoked" && <p role="status">Key revoked for managed execution.</p>}
@@ -48,6 +57,19 @@ async function Credentials({ searchParams }: Props) {
         <label><input type="checkbox" name="confirm" required /> I understand managed AI requests will stop using this key.</label>
         <button name="action" value="revoke">Revoke platform key</button>
       </form>
+    </section>
+    <section aria-labelledby="credential-history">
+      <h2 id="credential-history">OpenAI credential history</h2>
+      <p>Up to 25 recent rotations and revocations recorded by AgentFlow.</p>
+      {credentials.history.length === 0 ? <p>No credential changes recorded.</p> : (
+        <ul className="whatsapp-received-list">
+          {credentials.history.map(event => <li key={event.id}>
+            <strong>{event.operation === "rotate" ? "Key rotated" : "Key revoked"}</strong>
+            <time dateTime={event.occurred_at}>{event.occurred_at.replace("T", " ").replace("Z", " UTC")}</time>
+            <details><summary>Operator ID</summary><code>{event.operator}</code></details>
+          </li>)}
+        </ul>
+      )}
     </section>
   </main>;
 }
