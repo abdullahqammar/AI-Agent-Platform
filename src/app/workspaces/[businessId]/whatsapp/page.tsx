@@ -1,5 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import { ArrowLeft, ArrowRight, Bot, Check, MessageCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bot, Check, Link2, MessageCircle } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -23,9 +23,12 @@ async function Setup({ params, searchParams }: Props) {
         and ${agents.active} and ${agents.publishedVersion} is not null)`,
     })
       .from(businesses).where(eq(businesses.id, businessId));
-    const channels = await tx.execute<{ id: string; phone: string; stored: boolean; encrypted: boolean; referenced: boolean }>(sql`
+    const channels = await tx.execute<{ id: string; phone: string; stored: boolean; encrypted: boolean; referenced: boolean; assigned_agents: string[] }>(sql`
       select c.id,c.external_account_id as phone,s.channel_id is not null as stored,
-        s.encrypted_key is not null as encrypted,c.credential_ref is not null as referenced
+        s.encrypted_key is not null as encrypted,c.credential_ref is not null as referenced,
+        array(select a.id::text from agent_channels ac
+          join agents a on a.business_id=ac.business_id and a.id=ac.agent_id
+          where ac.business_id=c.business_id and ac.channel_id=c.id and a.active and a.published_version is not null) as assigned_agents
       from channel_connections c left join whatsapp_channel_credentials s
         on s.business_id=c.business_id and s.channel_id=c.id
       where c.business_id=${businessId} and c.provider='whatsapp' order by c.created_at,c.id`);
@@ -38,6 +41,15 @@ async function Setup({ params, searchParams }: Props) {
 
   const routes = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).filter(route => route.businessId === businessId);
   const manageable = channels.filter(channel => channel.referenced || channel.stored || routes.some(route => route.phoneNumberId === channel.phone));
+
+  const draftRoute = routes.find(route => route.accountId === business.draft?.accountId &&
+    route.phoneNumberId === business.draft?.phoneNumberId);
+  const routedChannel = channels.find(channel => channel.phone === draftRoute?.phoneNumberId);
+  const assigned = draftRoute?.agentId && routedChannel?.assigned_agents.includes(draftRoute.agentId);
+  const connection = !draftRoute ? "Awaiting platform route authorization"
+    : !routedChannel ? "Awaiting channel registration"
+    : !assigned ? "Awaiting a published assistant assignment"
+    : "Channel and assistant configured";
 
   const base = `/workspaces/${businessId}`;
   return (
@@ -70,7 +82,11 @@ async function Setup({ params, searchParams }: Props) {
           <ol className="channel-checklist">
             <li><Check size={18} aria-hidden="true" /><p><strong>Workspace created</strong><span>{business.name}</span></p></li>
             <li><Bot size={18} aria-hidden="true" /><p><strong>{business.assistantReady ? "Assistant published" : "Prepare your assistant"}</strong><Link href={`${base}/assistant`}>Manage assistants</Link></p></li>
-            <li aria-current={!business.draft ? "step" : undefined}><MessageCircle size={18} aria-hidden="true" /><p><strong>{business.draft ? "Account details saved" : "Add account details"}</strong><span>{business.draft ? "Details saved. Connection verification pending." : "Enter your account details to start setup."}</span></p></li>
+            <li aria-current={!business.draft ? "step" : undefined}><MessageCircle size={18} aria-hidden="true" /><p><strong>{business.draft ? "Account details saved" : "Add account details"}</strong><span>{business.draft ? "Draft saved for onboarding." : "Enter your account details to start setup."}</span></p></li>
+            {business.draft && <li aria-current="step">
+              <Link2 size={18} aria-hidden="true" />
+              <p><strong>{connection}</strong><span>Live delivery verification is separate.</span></p>
+            </li>}
           </ol>
         </aside>
       </div>

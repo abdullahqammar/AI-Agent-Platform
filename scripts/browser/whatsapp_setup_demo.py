@@ -48,7 +48,7 @@ with sync_playwright() as playwright:
         owner.reload()
         expect(account).to_have_value("123456789012345")
         expect(phone).to_have_value("123456789012346")
-        expect(owner.get_by_text("Details saved. Connection verification pending.")).to_be_visible()
+        expect(owner.get_by_text("Awaiting platform route authorization")).to_be_visible()
         assert owner.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
         nav.get_by_role("link", name="Overview").click()
