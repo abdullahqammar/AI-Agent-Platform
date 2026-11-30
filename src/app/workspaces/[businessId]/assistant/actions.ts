@@ -2,6 +2,7 @@
 import { sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { platformOpenAIKey } from "@/lib/assistant/credential-vault";
 import { enforceManagedModel } from "@/lib/assistant/managed-model";
 import { featureAvailable } from "@/lib/feature-availability";
 import { assistantConfig, modelCatalog } from "@/lib/assistant/config";
@@ -76,7 +77,8 @@ export async function act(business: string, form: FormData) {
       sql`select settings from agent_configurations where agent_id=${agent} and version=${version}`,
     );
     if (!row) throw Error("Version unavailable");
-    const config = action === "disable" || action === "handoff" ? null : assistantConfig.parse(enforceManagedModel(row.settings, await usesManagedModel(tx, business)));
+    const managed = await usesManagedModel(tx, business);
+    const config = action === "disable" || action === "handoff" ? null : assistantConfig.parse(enforceManagedModel(row.settings, managed));
     if (action === "publish" || action === "disable") {
       if (action === "publish" && config) {
         const ids = config.knowledge.flatMap(source => source.shared ? [source.shared.id] : []);
@@ -184,7 +186,11 @@ export async function act(business: string, form: FormData) {
       order by (lower(item->>'sku')=lower(${message})) desc, score.matches desc,d.id,item->>'sku' limit 4`);
     let result;
     try {
-      result = await generateAnswer(config, [...context].reverse(), message, undefined, undefined, catalogue);
+      const [credential] = managed ? await tx.execute<{ encrypted_key: string | null; key_version: string | null }>(
+        sql`select encrypted_key,key_version from platform_ai_credentials where provider='openai'`,
+      ) : [];
+      const key = managed ? platformOpenAIKey(credential, process.env.AGENTFLOW_OPENAI_KEY) ?? "" : undefined;
+      result = await generateAnswer(config, [...context].reverse(), message, undefined, key, catalogue);
     } catch (error) {
       notice = error instanceof ProviderCreditsExhausted ? "billing" : error instanceof LocalProviderError ? error.reason : "unavailable";
       await audit(notice === "billing" ? "assistant.provider.quota_exhausted" : "assistant.provider.failed", thread);

@@ -517,6 +517,23 @@ export const platformAdmins = pgTable("platform_admins", {
   grantedAt: instant("granted_at").notNull().defaultNow(),
 });
 
+export const platformAiCredentials = pgTable("platform_ai_credentials", {
+  provider: text("provider").primaryKey(),
+  encryptedKey: text("encrypted_key"),
+  keyVersion: text("key_version"),
+  updatedAt: instant("updated_at").notNull().defaultNow(),
+}, (t) => [
+  check("platform_ai_credential_envelope", sql`(${t.encryptedKey} is null) = (${t.keyVersion} is null)`),
+]);
+
+export const platformAiCredentialEvents = pgTable("platform_ai_credential_events", {
+  id: id(),
+  actorSubject: text("actor_subject").notNull(),
+  provider: text("provider").notNull(),
+  operation: text("operation").notNull(),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.createdAt)]);
+
 export const managedWorkspaceProvisions = pgTable("managed_workspace_provisions", {
   requestId: uuid("request_id").primaryKey(),
   businessId: uuid("business_id").notNull(),

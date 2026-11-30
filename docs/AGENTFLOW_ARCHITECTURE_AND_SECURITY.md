@@ -167,3 +167,10 @@ Managed workspaces use the centrally selected approved hosted model. The assista
 
 
 WhatsApp service suspension writes a tenant-visible state and a platform audit record in one transaction. Generation, generation finalization, staff queueing, and dispatch read the workspace service gate. A service epoch fences work already claimed before a pause or resume, including dispatches waiting on credential resolution. Suspension does not withdraw requests after provider I/O begins. Signed inbound and receipts still persist for supervision.
+
+
+## Platform OpenAI credential lifecycle
+
+Platform admins can submit a new OpenAI key from AI credentials. AES-256-GCM encrypts each value with a fresh nonce and provider/version-bound authentication. The database stores ciphertext and a key version. Inject a restricted `AGENTFLOW_AI_KEYRING` JSON mapping of versions to base64-encoded 32-byte encryption keys, and choose an existing version in `AGENTFLOW_AI_ACTIVE_KEY`. Keep encryption keys in service secret storage. Keep older versions until the stored credential is rotated and verified. The interface returns only status.
+
+Rotation and revocation write an audit event naming the platform actor. Revocation creates a tombstone that prevents deployment-key fallback for managed in-app generation and WhatsApp workers. With no vault entry, those callers can still use the existing deployment binding. Non-managed development previews retain their existing configuration. Workers resolve the current key before claiming and recheck it immediately before model I/O. An already-issued provider request cannot be recalled. This control removes AgentFlow access only. Provider-side revocation, live credential testing, hosted key management and customer integration credential lifecycle remain open.

@@ -145,3 +145,6 @@ Platform admins can provision a workspace for a registered customer by redeeming
 ## Managed WhatsApp service controls
 
 Platform admins can pause or resume WhatsApp service from Managed workspaces. The transaction records the platform actor, blocks queued replies on pause and advances a service epoch. The customer's WhatsApp setup page shows the pause. Inbound and signed delivery receipts remain available. Resumption leaves previously blocked replies blocked and does not automatically process inbound messages from before resumption. A previously issued provider request cannot be recalled. Verified channel activation and external credential revocation remain launch work.
+
+
+Super Admin can manage the platform OpenAI key from **Your workspaces → AI credentials**. The key is stored encrypted, remains write-only in the interface, and can be rotated or revoked for managed in-app and WhatsApp generation. Hosted encryption key management and provider-side validation remain pending.

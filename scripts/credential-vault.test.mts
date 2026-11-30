@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { test } from "node:test";
+import { platformOpenAIKey, sealPlatformOpenAIKey } from "../src/lib/assistant/credential-vault.ts";
+
+test("credential encryption authenticates the key version and revocation blocks fallback", () => {
+  const previousRing = process.env.AGENTFLOW_AI_KEYRING;
+  const previousActive = process.env.AGENTFLOW_AI_ACTIVE_KEY;
+  try {
+    const first = randomBytes(32).toString("base64");
+    const second = randomBytes(32).toString("base64");
+    process.env.AGENTFLOW_AI_KEYRING = JSON.stringify({ v1: first, v2: second });
+    process.env.AGENTFLOW_AI_ACTIVE_KEY = "v1";
+    const synthetic = "synthetic-provider-credential";
+    const sealed = sealPlatformOpenAIKey(synthetic);
+    assert.equal(sealed.version, "v1");
+    assert.notEqual(sealed.encrypted, sealPlatformOpenAIKey(synthetic).encrypted);
+    const row = { encrypted_key: sealed.encrypted, key_version: sealed.version };
+    assert.equal(platformOpenAIKey(row, "legacy"), synthetic);
+    assert.equal(platformOpenAIKey({ ...row, key_version: "v2" }, "legacy"), undefined);
+    const tampered = Buffer.from(row.encrypted_key, "base64");
+    tampered[28] ^= 1;
+    assert.equal(platformOpenAIKey({ ...row, encrypted_key: tampered.toString("base64") }, "legacy"), undefined);
+    assert.equal(platformOpenAIKey({ encrypted_key: null, key_version: null }, "legacy"), undefined);
+    assert.equal(platformOpenAIKey(undefined, "legacy"), "legacy");
+    process.env.AGENTFLOW_AI_ACTIVE_KEY = "v2";
+    assert.equal(sealPlatformOpenAIKey(synthetic).version, "v2");
+    process.env.AGENTFLOW_AI_KEYRING = JSON.stringify({ v2: second });
+    assert.equal(platformOpenAIKey(row, "legacy"), undefined);
+  } finally {
+    if (previousRing === undefined) delete process.env.AGENTFLOW_AI_KEYRING;
+    else process.env.AGENTFLOW_AI_KEYRING = previousRing;
+    if (previousActive === undefined) delete process.env.AGENTFLOW_AI_ACTIVE_KEY;
+    else process.env.AGENTFLOW_AI_ACTIVE_KEY = previousActive;
+  }
+});

@@ -64,7 +64,7 @@ async function candidates(client: Client, route: WhatsAppRoute, generate: boolea
 
 export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], options: {
   dispatch?: Dispatch;
-  model?: { send: typeof fetch; key: string };
+  model?: Parameters<typeof prepareWhatsAppReply>[3];
   signal?: AbortSignal;
 }) {
   const stats = { recovered: 0, generation: 0, dispatch: 0 };

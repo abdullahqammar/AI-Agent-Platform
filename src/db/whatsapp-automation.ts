@@ -11,10 +11,12 @@ export async function prepareWhatsAppReply(
   client: ReturnType<typeof createConnection>,
   route: WhatsAppRoute,
   inboundId: string,
-  model: { send: typeof fetch; key: string },
+  model: { send: typeof fetch; key?: string; resolveKey?: () => Promise<string | undefined> },
 ) {
   const agentId = route.agentId;
-  if (!agentId || !whatsappAutomationEnabled(route) || !model.key) return;
+  if (!agentId || !whatsappAutomationEnabled(route)) return;
+  const key = model.resolveKey ? await model.resolveKey() : model.key;
+  if (!key) return;
   const claim = await client.begin(async tx => {
     await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
     const service = await lockWhatsAppService(tx, route.businessId);
@@ -99,10 +101,11 @@ export async function prepareWhatsAppReply(
   const boundedSend: typeof fetch = async (url, init) => {
     // Conservatively bound prompt bytes and leave allowance for provider framing.
     if (Buffer.byteLength(String(init?.body ?? "")) + 1024 > claim.price.inputCeiling) throw new Error("Prompt exceeds reservation");
+    if (model.resolveKey && await model.resolveKey() !== key) throw new Error("Platform credential changed");
     contacted = true;
     return model.send(url, init);
   };
-  const reply = await generateAnswer(config, history, String(source.body), boundedSend, model.key).catch(() => null);
+  const reply = await generateAnswer(config, history, String(source.body), boundedSend, key).catch(() => null);
   const estimated = reply
     ? costMicros({ input: reply.usage.inputTokens, output: reply.usage.outputTokens }, claim.price)
     : contacted ? null : 0;

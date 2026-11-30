@@ -1,0 +1,31 @@
+import type { createConnection } from "./connection.ts";
+import { platformOpenAIKey, sealPlatformOpenAIKey } from "../lib/assistant/credential-vault.ts";
+
+export async function readPlatformOpenAIKey(client: ReturnType<typeof createConnection>) {
+  const [credential] = await client<{ encrypted_key: string | null; key_version: string | null }[]>`
+    select encrypted_key,key_version from platform_ai_credentials where provider='openai'`;
+  return platformOpenAIKey(credential, process.env.AGENTFLOW_OPENAI_KEY);
+}
+
+export async function setPlatformOpenAIKey(client: ReturnType<typeof createConnection>, actor: string, value: string | null) {
+  return client.begin(async tx => {
+    const [admin] = await tx`select 1 from platform_admins where user_id=${actor} for share`;
+    if (!admin) return "denied";
+    let envelope: ReturnType<typeof sealPlatformOpenAIKey> | undefined;
+    if (value !== null) {
+      try { envelope = sealPlatformOpenAIKey(value); }
+      catch { return "unavailable"; }
+    }
+    const [changed] = await tx`insert into platform_ai_credentials(provider,encrypted_key,key_version)
+      values('openai',${envelope?.encrypted ?? null},${envelope?.version ?? null})
+      on conflict(provider) do update set encrypted_key=excluded.encrypted_key,key_version=excluded.key_version,
+        updated_at=clock_timestamp()
+      where platform_ai_credentials.encrypted_key is distinct from excluded.encrypted_key
+      returning provider`;
+    if (changed) {
+      await tx`insert into platform_ai_credential_events(actor_subject,provider,operation)
+        values(${actor},'openai',${envelope ? "rotate" : "revoke"})`;
+    }
+    return envelope ? "saved" : "revoked";
+  });
+}
