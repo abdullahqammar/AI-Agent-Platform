@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readWorkspaceEntitlement } from "../src/lib/workspace-entitlements.ts";
 import { featureAvailable } from "../src/lib/feature-availability.ts";
 
 const workspace = "73179cd5-eaf8-4cea-8f22-5cfa1742d201";
@@ -53,5 +54,26 @@ test("invalid and missing plan configuration denies rather than using legacy gra
     { AGENTFLOW_FEATURE_PLANS: JSON.stringify({ standard: ["unregistered-feature"] }), AGENTFLOW_WORKSPACE_PLANS: JSON.stringify({ [workspace]: "standard" }) },
   ]) {
     assert.equal(featureAvailable("local-inference", workspace, { ...enabled, ...planEnvironment }, true), false);
+  }
+});
+
+test("entitlement diagnostics distinguish direct grants, empty plans and configuration failures", () => {
+  assert.deepEqual(readWorkspaceEntitlement(workspace, enabled), {
+    source: "direct", features: ["local-inference"],
+  });
+  const catalog = JSON.stringify({ standard: [] });
+  const assignment = (plan: string) => JSON.stringify({ [workspace]: plan });
+  assert.deepEqual(readWorkspaceEntitlement(workspace, {
+    ...enabled, AGENTFLOW_FEATURE_PLANS: catalog, AGENTFLOW_WORKSPACE_PLANS: assignment("standard"),
+  }), { source: "plan", plan: "standard", features: [] });
+  for (const [workspacePlans, expected] of [
+    ["{}", "unassigned"],
+    [assignment("missing"), "missing-plan"],
+    [assignment("constructor"), "missing-plan"],
+    ["invalid", "invalid"],
+  ] as const) {
+    assert.deepEqual(readWorkspaceEntitlement(workspace, {
+      ...enabled, AGENTFLOW_FEATURE_PLANS: catalog, AGENTFLOW_WORKSPACE_PLANS: workspacePlans,
+    }), { source: expected, features: [] });
   }
 });

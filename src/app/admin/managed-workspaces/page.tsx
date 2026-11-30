@@ -3,10 +3,31 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getConnection } from "@/db/connection";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
+import { readWorkspaceEntitlement } from "@/lib/workspace-entitlements";
 import { verifiedSession } from "@/lib/workspace";
 import { changeManagedWhatsAppService, provisionManagedWorkspace, registerWhatsAppChannel } from "./actions";
 
 type Props = PageProps<"/admin/managed-workspaces">;
+
+const featureLabels = {
+  "local-inference": "Local inference",
+  "whatsapp-automation": "WhatsApp automation",
+};
+
+function WorkspaceEntitlements({ businessId }: { businessId: string }) {
+  const entitlement = readWorkspaceEntitlement(businessId);
+  const labels = {
+    direct: "Direct workspace grants",
+    unassigned: "No entitlements assigned",
+    "missing-plan": "Assigned plan is missing from the catalog",
+    invalid: "Deployment entitlement settings are incomplete or invalid",
+  };
+  return <p>
+    {entitlement.source === "plan" ? <>Plan <code>{entitlement.plan}</code></> : labels[entitlement.source]}
+    {entitlement.features.length > 0 && <> · {entitlement.features.map(feature => featureLabels[feature]).join(", ")}</>}
+    {entitlement.source === "plan" && entitlement.features.length === 0 && " · No feature grants"}
+  </p>;
+}
 
 async function ManagedWorkspaces({ searchParams }: Props) {
   const session = await verifiedSession();
@@ -72,6 +93,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
     </section>
     <section aria-labelledby="managed-register">
       <h2 id="managed-register">Recent managed workspaces</h2>
+      <p>Entitlements come from deployment settings. Feature access also requires platform release and workspace preference.</p>
       {workspaces.length === 0 ? <p>No managed workspaces have been provisioned yet.</p> : (
         <ul className="whatsapp-received-list">
           {workspaces.map(workspace => <li key={workspace.businessId}>
@@ -80,6 +102,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
             <p>{workspace.routeCount > 0
               ? `${workspace.routeCount} configured routes with published assistants · ${workspace.credentialCount} credential references present`
               : workspace.hasDraft ? "WhatsApp setup draft saved · routing pending" : "WhatsApp setup pending"}</p>
+            {workspace.available && <WorkspaceEntitlements businessId={workspace.businessId} />}
             {workspace.available && (
               <form className="managed-service-control" action={changeManagedWhatsAppService.bind(null, workspace.businessId)}>
                 <span>{workspace.suspended ? "WhatsApp paused" : "WhatsApp service allowed"}</span>
