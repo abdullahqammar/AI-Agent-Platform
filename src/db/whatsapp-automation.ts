@@ -1,3 +1,4 @@
+import { lockWhatsAppService } from "./managed-whatsapp-service.ts";
 import type { createConnection } from "./connection.ts";
 import { assistantConfig, modelCatalog } from "../lib/assistant/config.ts";
 import { enforceManagedModel } from "../lib/assistant/managed-model.ts";
@@ -16,15 +17,19 @@ export async function prepareWhatsAppReply(
   if (!agentId || !whatsappAutomationEnabled(route) || !model.key) return;
   const claim = await client.begin(async tx => {
     await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
+    const service = await lockWhatsAppService(tx, route.businessId);
+    if (!service || service.suspended) return;
     await tx`select pg_advisory_xact_lock(hashtextextended(${"whatsapp-automation:" + route.businessId}, 0))`;
     const [source] = await tx`
       select c.id as thread,c.channel_id,m.body,m.occurred_at,c.automation_epoch,a.access_generation,cfg.settings
       from messages m
+      join businesses b on b.id=m.business_id
       join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
       join agents a on a.business_id=c.business_id and a.id=c.agent_id and a.published_version=c.agent_version
       join agent_configurations cfg on cfg.business_id=a.business_id and cfg.agent_id=a.id and cfg.version=c.agent_version
       join channel_connections ch on ch.business_id=c.business_id and ch.id=c.channel_id
       where m.business_id=${route.businessId} and m.id=${inboundId} and m.direction='inbound'
+        and (b.whatsapp_service_changed_at is null or m.created_at>=b.whatsapp_service_changed_at)
         and m.access_generation=a.access_generation and m.occurred_at between now()-interval '24 hours' and now()
         and ch.provider='whatsapp' and ch.external_account_id=${route.phoneNumberId}
         and a.id=${agentId} and a.active and not c.test_mode and not c.needs_human and c.closed_at is null
@@ -85,7 +90,7 @@ export async function prepareWhatsAppReply(
         price_version,input_rate_micros_per_million,output_rate_micros_per_million,reserved_cost_micros)
       values(${route.businessId},${inboundId},${agentId},${config.data.model},'running',clock_timestamp()+interval '60 seconds',
         ${pricing.price.version},${pricing.price.inputRate},${pricing.price.outputRate},${reserve})`;
-    return { state: "claimed" as const, source, config: config.data, history: [...history].reverse(), price: pricing.price };
+    return { state: "claimed" as const, serviceEpoch: service.epoch, source, config: config.data, history: [...history].reverse(), price: pricing.price };
   });
   if (!claim || claim.state !== "claimed") return claim;
 
@@ -103,6 +108,7 @@ export async function prepareWhatsAppReply(
     : contacted ? null : 0;
   return client.begin(async tx => {
     await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
+    const service = await lockWhatsAppService(tx, route.businessId);
     const [current] = await tx`select c.needs_human,c.automation_epoch,c.closed_at,a.active,
         a.access_generation,a.published_version=c.agent_version as current_version,
         (select id from messages where conversation_id=c.id and direction='inbound'
@@ -114,7 +120,8 @@ export async function prepareWhatsAppReply(
           estimated_cost_micros=${estimated},
           input_tokens=${reply?.usage.inputTokens ?? null},output_tokens=${reply?.usage.outputTokens ?? null}
       where source_message_id=${inboundId} and state='running' and lease_until>clock_timestamp() returning source_message_id`;
-    if (!attempt || !current || current.needs_human || current.closed_at ||
+    if (!attempt || !service || service.suspended || service.epoch !== claim.serviceEpoch ||
+        !current || current.needs_human || current.closed_at ||
         current.automation_epoch !== source.automation_epoch) return;
     if (!reply || reply.handoff || reply.answer.length > 3000) {
       await tx`update conversations set needs_human=true,automation_epoch=automation_epoch+1 where id=${source.thread}`;

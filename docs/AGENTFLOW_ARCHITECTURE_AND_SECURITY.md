@@ -164,3 +164,6 @@ The provisioning transaction locks the platform-admin record and code nonce, mat
 ## Managed Customer AI model policy
 
 Managed workspaces use the centrally selected approved hosted model. The assistant editor and Team page omit local model controls. Server-side draft saves, in-app execution, WhatsApp generation and the local model diagnostic enforce the managed boundary. `AGENTFLOW_MANAGED_AI_MODEL` can name an approved hosted model from the shared registry. An invalid setting fails closed. The existing local model tools remain available in non-managed development workspaces under their feature controls. Provider secrets remain server-side. Super Admin provider management and hosted policy rollout still require implementation and acceptance.
+
+
+WhatsApp service suspension writes a tenant-visible state and a platform audit record in one transaction. Generation, generation finalization, staff queueing, and dispatch read the workspace service gate. A service epoch fences work already claimed before a pause or resume, including dispatches waiting on credential resolution. Suspension does not withdraw requests after provider I/O begins. Signed inbound and receipts still persist for supervision.

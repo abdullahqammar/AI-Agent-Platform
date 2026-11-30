@@ -17,6 +17,9 @@ export const documentStatus = pgEnum("document_status", ["pending", "processing"
 export const appointmentStatus = pgEnum("appointment_status", ["requested", "confirmed", "completed", "cancelled"]);
 
 export const businesses = pgTable("businesses", {
+  whatsappSuspended: boolean("whatsapp_suspended").notNull().default(false),
+  whatsappServiceEpoch: integer("whatsapp_service_epoch").notNull().default(0),
+  whatsappServiceChangedAt: instant("whatsapp_service_changed_at"),
   createdAt: createdAt(),
   id: id(),
   name: text("name").notNull(),
@@ -521,6 +524,14 @@ export const managedWorkspaceProvisions = pgTable("managed_workspace_provisions"
   adminSubject: text("admin_subject").notNull(),
   createdAt: createdAt(),
 }, (t) => [unique().on(t.businessId), index().on(t.createdAt)]);
+
+export const managedWorkspaceServiceEvents = pgTable("managed_workspace_service_events", {
+  id: id(),
+  businessId: uuid("business_id").notNull().references(() => managedWorkspaceProvisions.businessId),
+  actorSubject: text("actor_subject").notNull(),
+  suspended: boolean("suspended").notNull(),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.businessId, t.createdAt)]);
 
 export const siteIdentityImages = pgTable("site_identity_images", {
   digest: text("digest").primaryKey(),

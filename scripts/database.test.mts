@@ -5,6 +5,7 @@ import { eq, inArray } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { createConnection } from "../src/db/connection.ts";
 import * as schema from "../src/db/schema.ts";
+import { setManagedWhatsAppSuspension } from "../src/db/managed-whatsapp-service.ts";
 import { runWhatsAppCycle } from "../src/db/whatsapp-worker.ts";
 import { prepareWhatsAppReply } from "../src/db/whatsapp-automation.ts";
 import { businessTemplate } from "../src/lib/assistant/config.ts";
@@ -391,6 +392,66 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           if (value === undefined) delete process.env[key];
           else process.env[key] = value;
         }
+      }
+    });
+
+    await t.test("managed service pause blocks queued work and credentials already being resolved", async () => {
+      const actor = randomUUID();
+      // Use the previously provisioned channel with a credential binding and staff assignment.
+      const [bound] = await withTenant(request, permission, ({ tx }) =>
+        tx.select({ id: schema.channelConnections.id, externalAccountId: schema.channelConnections.externalAccountId })
+          .from(schema.channelConnections)
+          .innerJoin(schema.conversations, eq(schema.conversations.channelId, schema.channelConnections.id))
+          .innerJoin(schema.conversationAssignments, eq(schema.conversationAssignments.conversationId, schema.conversations.id))
+          .limit(1));
+      assert.ok(bound);
+      const route = { businessId: a, accountId: "12345", phoneNumberId: bound.externalAccountId, agentId: ownAgent };
+      const jobs = [randomUUID(), randomUUID()];
+      await client`insert into "user"(id,name,email) values(${actor},'Synthetic operator',${actor + "@example.test"})`;
+      try {
+        await client`insert into platform_admins(user_id) values(${actor})`;
+        await client`insert into managed_workspace_provisions(request_id,business_id,owner_subject,admin_subject)
+          values(${randomUUID()},${a},${subject},${actor})`;
+        await withTenant(request, permission, async ({ tx, membershipId }) => {
+          const [thread] = await tx.select().from(schema.conversations).where(eq(schema.conversations.channelId, bound.id));
+          for (const id of jobs) {
+            await tx.insert(schema.messages).values({ id, businessId: a, channelId: bound.id, conversationId: thread.id,
+              direction: "outbound", body: "Pause test", staffMembershipId: membershipId });
+            await tx.insert(schema.whatsappOutbox).values({ businessId: a, messageId: id });
+          }
+        });
+        assert.equal(await setManagedWhatsAppSuspension(client, subject, a, true), "denied");
+        assert.equal(await setManagedWhatsAppSuspension(client, actor, b, true), "unavailable");
+        let calls = 0;
+        const resolving = Promise.withResolvers<void>();
+        const token = Promise.withResolvers<string>();
+        const options = {
+          graphVersion: "v23.0", resolveCredential: () => { resolving.resolve(); return token.promise; },
+          send: (async () => { calls++; throw new Error("Unexpected provider contact"); }) as typeof fetch,
+        };
+        const dispatch = dispatchWhatsAppReply(client, route, jobs[0], options);
+        try {
+          await Promise.race([resolving.promise, dispatch.then(() => { throw new Error("Expected a claimed reply"); })]);
+          assert.equal(await setManagedWhatsAppSuspension(client, actor, a, true), "suspended");
+          assert.equal(await setManagedWhatsAppSuspension(client, actor, a, true), "unchanged");
+          assert.equal(await setManagedWhatsAppSuspension(client, actor, a, false), "resumed");
+        } finally {
+          token.resolve("synthetic-token");
+        }
+        assert.equal(await dispatch, "blocked");
+        assert.equal(await dispatchWhatsAppReply(client, route, jobs[1], options), undefined);
+        assert.equal(calls, 0);
+        await withTenant(request, permission, async ({ tx }) => {
+          const pending = await tx.select().from(schema.whatsappOutbox).where(inArray(schema.whatsappOutbox.messageId, jobs));
+          assert.ok(pending.length === 2 && pending.every(row => row.state === "blocked"));
+        });
+        const records = await client`select suspended from managed_workspace_service_events where business_id=${a}
+          and actor_subject=${actor} order by created_at`;
+        assert.deepEqual(records.map(row => row.suspended), [true, false]);
+      } finally {
+        await client`delete from managed_workspace_service_events where business_id=${a} and actor_subject=${actor}`;
+        await client`delete from managed_workspace_provisions where business_id=${a} and admin_subject=${actor}`;
+        await client`delete from "user" where id=${actor}`;
       }
     });
 

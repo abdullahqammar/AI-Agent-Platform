@@ -198,3 +198,12 @@ nav a,nav > span { display: flex; align-items: center; gap: 11px; padding: 10px 
 .whatsapp-received-list li { display: flex; flex-wrap: wrap; gap: 4px 12px; border-top: 1px solid #cdd6e0; padding: 12px 0; }
 .whatsapp-received-list time { color: #546277; font-size: 0.875rem; }
 .whatsapp-received-list p { flex-basis: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.managed-console { width: 100%; max-width: 76rem; padding-inline: clamp(16px, 4vw, 44px); }
+.managed-console > h1 { margin: 14px 0 6px; }
+.managed-console-grid { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); gap: 18px; align-items: start; }
+.managed-console-grid > section { border-color: #c7d3df; border-radius: 12px; background: #f7f9fc; padding: 20px; min-width: 0; overflow-wrap: anywhere; }
+.managed-service-control { display: flex; flex-basis: 100%; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin: 4px 0; }
+.managed-service-control span { color: #344960; font-weight: 600; }
+.alert-card { margin: 0 0 18px; padding: 12px 16px; border: 1px solid #dabd84; background: #fbf1dc; color: #5c4215; border-radius: 8px; }
+@media (max-width: 780px) { .managed-console-grid { grid-template-columns: minmax(0, 1fr); } }

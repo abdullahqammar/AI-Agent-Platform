@@ -13,6 +13,7 @@ export async function respond(business: string, agent: string, thread: string, a
   if (body && !body.success) redirect(path + "&staffNotice=empty");
 
   const accepted = await asAssistantManager(business, async ({ tx, membershipId, staffName }) => {
+    const [service] = await tx.execute(sql`select whatsapp_suspended from businesses where id=${business} for share`);
     const [held] = await tx.execute(sql`select c.channel_id,ch.provider from conversations c
       join conversation_assignments a on a.business_id=c.business_id and a.conversation_id=c.id
       join channel_connections ch on ch.business_id=c.business_id and ch.id=c.channel_id
@@ -29,6 +30,7 @@ export async function respond(business: string, agent: string, thread: string, a
       if (pending) return "pending" as const;
     }
     if (held.provider === "whatsapp" && action === "reply") {
+      if (service?.whatsapp_suspended !== false) return "suspended" as const;
       const [eligible] = await tx.execute(sql`select 1 from messages
         where business_id=${business} and conversation_id=${thread} and direction='inbound'
           and occurred_at between now()-interval '24 hours' and now() limit 1`);
@@ -57,5 +59,5 @@ export async function respond(business: string, agent: string, thread: string, a
     if (serialization.safeParse(error).success || serialization.safeParse(error instanceof Error && error.cause).success) return false;
     throw error;
   });
-  redirect(path + (accepted === "window" ? "&staffNotice=window" : accepted === "pending" ? "&staffNotice=pending" : accepted ? "" : "&staffNotice=changed"));
+  redirect(path + (accepted === "suspended" ? "&staffNotice=suspended" : accepted === "window" ? "&staffNotice=window" : accepted === "pending" ? "&staffNotice=pending" : accepted ? "" : "&staffNotice=changed"));
 }

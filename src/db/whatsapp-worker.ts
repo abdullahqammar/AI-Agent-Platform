@@ -28,6 +28,8 @@ async function candidates(client: Client, route: WhatsAppRoute, generate: boolea
       await tx`insert into audit_events(business_id,action,target_id)
         values(${route.businessId},'whatsapp.automation.lease_expired',${row.thread})`;
     }
+    const [service] = await tx`select whatsapp_suspended from businesses where id=${route.businessId}`;
+    if (!service || service.whatsapp_suspended) return { expired: expired.length, queued: [], inbound: [] };
     const queued = await tx<{ id: string }[]>`
       select m.id from whatsapp_outbox o join messages m on m.business_id=o.business_id and m.id=o.message_id
       join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
@@ -40,12 +42,14 @@ async function candidates(client: Client, route: WhatsAppRoute, generate: boolea
       order by o.created_at,m.id limit 10`;
     const inbound = generate ? await tx<{ id: string }[]>`
       select latest.id from conversations c
+      join businesses b on b.id=c.business_id
       join channel_connections ch on ch.business_id=c.business_id and ch.id=c.channel_id
       join agents a on a.business_id=c.business_id and a.id=c.agent_id and a.published_version=c.agent_version
-      cross join lateral (select id,occurred_at,access_generation from messages where conversation_id=c.id and direction='inbound'
+      cross join lateral (select id,occurred_at,access_generation,created_at from messages where conversation_id=c.id and direction='inbound'
         order by occurred_at desc,id desc limit 1) latest
       where c.business_id=${route.businessId} and ch.provider='whatsapp' and ch.external_account_id=${route.phoneNumberId}
         and c.agent_id=${route.agentId ?? null} and a.active and not c.needs_human and c.closed_at is null
+        and (b.whatsapp_service_changed_at is null or latest.created_at>=b.whatsapp_service_changed_at)
         and latest.access_generation=a.access_generation and latest.occurred_at between now()-interval '24 hours' and now()
         and not exists (select 1 from whatsapp_ai_attempts where source_message_id=latest.id)
         and not exists (select 1 from whatsapp_outbox where source_message_id=latest.id)

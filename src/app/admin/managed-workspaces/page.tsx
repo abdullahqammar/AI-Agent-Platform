@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { getConnection } from "@/db/connection";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
 import { verifiedSession } from "@/lib/workspace";
-import { provisionManagedWorkspace } from "./actions";
+import { changeManagedWhatsAppService, provisionManagedWorkspace } from "./actions";
 
 type Props = PageProps<"/admin/managed-workspaces">;
 
@@ -22,8 +22,8 @@ async function ManagedWorkspaces({ searchParams }: Props) {
     for (const provision of provisioned) {
       const businessId = provision.business_id;
       await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
-      const [workspace] = await tx<{ name: string; has_draft: boolean }[]>`
-        select name,whatsapp_setup is not null as has_draft from businesses where id=${businessId}`;
+      const [workspace] = await tx<{ name: string; has_draft: boolean; suspended: boolean }[]>`
+        select name,whatsapp_setup is not null as has_draft,whatsapp_suspended as suspended from businesses where id=${businessId}`;
       const channels = await tx<{ phone: string; credential_ref_set: boolean; published_agent_ids: string[] }[]>`
         select ch.external_account_id as phone,ch.credential_ref is not null as credential_ref_set,
           array(select a.id::text from agent_channels ac join agents a on a.business_id=ac.business_id and a.id=ac.agent_id
@@ -32,6 +32,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
       const matched = channels.filter(channel => routes.some(route => route.businessId === businessId &&
         route.phoneNumberId === channel.phone && route.agentId && channel.published_agent_ids.includes(route.agentId)));
       rows.push({ businessId, createdDate: provision.created_date, name: workspace?.name ?? "Workspace unavailable",
+        available: Boolean(workspace), suspended: workspace?.suspended ?? false,
         hasDraft: workspace?.has_draft ?? false, routeCount: matched.length,
         credentialCount: matched.filter(channel => channel.credential_ref_set).length });
     }
@@ -39,13 +40,16 @@ async function ManagedWorkspaces({ searchParams }: Props) {
   });
   if (!workspaces) notFound();
   const { result } = await searchParams;
-  return <main className="assistant-studio">
+  return <main className="assistant-studio managed-console">
     <Link href="/workspaces">Your workspaces</Link>
-    <h1>Managed workspace setup</h1>
+    <h1>Managed workspaces</h1>
     <p>Ask the customer to sign in, open Your workspaces, and generate a managed setup code.</p>
     {result === "created" && <p role="status">Workspace created. The customer can open it from Your workspaces.</p>}
     {result === "used" && <p role="status">This setup code has already been used.</p>}
     {result === "invalid" && <p role="alert">Check the workspace details, the customer’s email, and whether their code is still valid.</p>}
+    {result === "suspended" && <p role="status">WhatsApp service paused. Queued replies were blocked.</p>}
+    {result === "resumed" && <p role="status">WhatsApp service resumed. Previously blocked replies stay blocked.</p>}
+    <div className="managed-console-grid">
     <section aria-labelledby="provision-workspace">
       <h2 id="provision-workspace">Provision customer workspace</h2>
       <form action={provisionManagedWorkspace}>
@@ -68,11 +72,20 @@ async function ManagedWorkspaces({ searchParams }: Props) {
             <p>{workspace.routeCount > 0
               ? `${workspace.routeCount} configured routes with published assistants · ${workspace.credentialCount} credential references present`
               : workspace.hasDraft ? "WhatsApp setup draft saved · routing pending" : "WhatsApp setup pending"}</p>
+            {workspace.available && (
+              <form className="managed-service-control" action={changeManagedWhatsAppService.bind(null, workspace.businessId)}>
+                <span>{workspace.suspended ? "WhatsApp paused" : "WhatsApp service allowed"}</span>
+                <button name="action" value={workspace.suspended ? "resume" : "pause"}>
+                  {workspace.suspended ? "Resume WhatsApp" : "Pause WhatsApp"}
+                </button>
+              </form>
+            )}
             <details><summary>Workspace ID</summary><code>{workspace.businessId}</code></details>
           </li>)}
         </ul>
       )}
     </section>
+    </div>
   </main>;
 }
 

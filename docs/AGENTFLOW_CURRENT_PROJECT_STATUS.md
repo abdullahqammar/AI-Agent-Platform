@@ -140,3 +140,8 @@ Start and verify local PostgreSQL before starting the app. In the managed AgentF
 ## Managed onboarding
 
 Platform admins can provision a workspace for a registered customer by redeeming a short-lived setup code from that customer's signed-in account and confirming its email. The customer becomes the workspace owner and the operator retains platform access only. The managed register shows setup drafts and configured channel routes with published assistants. It counts credential references, while live credential validity remains unverified. This flow does not activate a WhatsApp channel or provision paid services.
+
+
+## Managed WhatsApp service controls
+
+Platform admins can pause or resume WhatsApp service from Managed workspaces. The transaction records the platform actor, blocks queued replies on pause and advances a service epoch. The customer's WhatsApp setup page shows the pause. Inbound and signed delivery receipts remain available. Resumption leaves previously blocked replies blocked and does not automatically process inbound messages from before resumption. A previously issued provider request cannot be recalled. Verified channel activation and external credential revocation remain launch work.

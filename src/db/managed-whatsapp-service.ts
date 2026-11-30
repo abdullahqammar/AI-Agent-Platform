@@ -1,0 +1,37 @@
+import type { TransactionSql } from "postgres";
+import type { createConnection } from "./connection.ts";
+
+export async function lockWhatsAppService(tx: TransactionSql, businessId: string) {
+  const [service] = await tx<{ suspended: boolean; epoch: number }[]>`
+    select whatsapp_suspended as suspended,whatsapp_service_epoch as epoch
+    from businesses where id=${businessId} for share`;
+  return service;
+}
+
+export async function setManagedWhatsAppSuspension(
+  client: ReturnType<typeof createConnection>,
+  actor: string,
+  businessId: string,
+  suspended: boolean,
+) {
+  return client.begin(async tx => {
+    const [admin] = await tx`select 1 from platform_admins where user_id=${actor} for share`;
+    if (!admin) return "denied";
+    const [managed] = await tx`select 1 from managed_workspace_provisions where business_id=${businessId}`;
+    if (!managed) return "unavailable";
+    await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
+    const [updated] = await tx`
+      update businesses set whatsapp_suspended=${suspended},whatsapp_service_epoch=whatsapp_service_epoch+1,
+        whatsapp_service_changed_at=clock_timestamp()
+      where id=${businessId} and whatsapp_suspended is distinct from ${suspended} returning id`;
+    if (!updated) return "unchanged";
+    if (suspended) {
+      await tx`update whatsapp_outbox set state='blocked' where business_id=${businessId} and state='queued'`;
+    }
+    await tx`insert into managed_workspace_service_events(business_id,actor_subject,suspended)
+      values(${businessId},${actor},${suspended})`;
+    await tx`insert into audit_events(business_id,action,target_id)
+      values(${businessId},${suspended ? "whatsapp.service.suspended" : "whatsapp.service.resumed"},${businessId})`;
+    return suspended ? "suspended" : "resumed";
+  });
+}

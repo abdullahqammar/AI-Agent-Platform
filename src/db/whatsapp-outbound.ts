@@ -1,3 +1,4 @@
+import { lockWhatsAppService } from "./managed-whatsapp-service.ts";
 import type { createConnection } from "./connection.ts";
 import { whatsappAutomationEnabled } from "../lib/whatsapp/automation.ts";
 import type { WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
@@ -15,6 +16,8 @@ export async function dispatchWhatsAppReply(
 ) {
   const job = await client.begin(async tx => {
     await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
+    const service = await lockWhatsAppService(tx, route.businessId);
+    if (!service || service.suspended) return;
     const [row] = await tx`
       select m.id, m.body, ch.credential_ref, ci.external_customer_id as recipient,
         (c.closed_at is null and assistant.active and (
@@ -48,13 +51,18 @@ export async function dispatchWhatsAppReply(
     const ready = row.eligible && row.credential_ref && row.body;
     // Claim before I/O. A crash after the claim leaves an uncertain job, which is never auto-replayed.
     await tx`update whatsapp_outbox set state=${ready ? "uncertain" : "blocked"} where message_id=${messageId}`;
-    if (ready) return { body: String(row.body), credentialRef: String(row.credential_ref), recipient: String(row.recipient) };
+    if (ready) return { epoch: service.epoch, body: String(row.body), credentialRef: String(row.credential_ref), recipient: String(row.recipient) };
   });
   if (!job) return;
 
   let outcome: WhatsAppSendResult = { state: "blocked" };
   const token = await options.resolveCredential(job.credentialRef).catch(() => undefined);
-  if (token) outcome = await sendWhatsAppText({
+  const active = token && await client.begin(async tx => {
+    await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
+    const service = await lockWhatsAppService(tx, route.businessId);
+    return service && !service.suspended && service.epoch === job.epoch;
+  });
+  if (active && token) outcome = await sendWhatsAppText({
     phoneNumberId: route.phoneNumberId, recipient: job.recipient, body: job.body, messageId, token,
     graphVersion: options.graphVersion,
   }, options.send);
