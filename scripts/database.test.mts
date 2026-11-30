@@ -461,6 +461,33 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           assert.equal(events.length, 1);
         });
 
+        const invalidPolicy = { ...event, id: "wamid.invalid-managed-policy", sender: "1234567897" };
+        await storeWhatsAppDelivery(client, [invalidPolicy], [route]);
+        const [invalidSource] = await withTenant(request, permission, ({ tx }) =>
+          tx.select().from(schema.messages).where(eq(schema.messages.externalMessageId, invalidPolicy.id)));
+        const previousModel = process.env.AGENTFLOW_MANAGED_AI_MODEL;
+        await client`insert into managed_workspace_provisions(request_id,business_id,owner_subject,admin_subject)
+          values(${randomUUID()},${a},${subject},'synthetic-operator')`;
+        try {
+          process.env.AGENTFLOW_MANAGED_AI_MODEL = "qwen2.5:7b";
+          let contacted = false;
+          const result = await prepareWhatsAppReply(client, route, invalidSource.id, {
+            key: "synthetic",
+            send: async () => { contacted = true; throw new Error("Unexpected provider contact"); },
+          });
+          assert.deepEqual(result, { state: "handoff" });
+          assert.equal(contacted, false);
+          await withTenant(request, permission, async ({ tx }) => {
+            const [thread] = await tx.select().from(schema.conversations).where(eq(schema.conversations.id, invalidSource.conversationId));
+            assert.equal(thread.needsHuman, true);
+            assert.equal((await tx.select().from(schema.whatsappAiAttempts)
+              .where(eq(schema.whatsappAiAttempts.sourceMessageId, invalidSource.id))).length, 0);
+          });
+        } finally {
+          if (previousModel === undefined) delete process.env.AGENTFLOW_MANAGED_AI_MODEL;
+          else process.env.AGENTFLOW_MANAGED_AI_MODEL = previousModel;
+          await client`delete from managed_workspace_provisions where business_id=${a}`;
+        }
       } finally {
         for (const [key, value] of previous) {
           if (value === undefined) delete process.env[key];

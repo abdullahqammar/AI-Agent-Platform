@@ -2,7 +2,7 @@ import { lockWhatsAppService } from "./managed-whatsapp-service.ts";
 import type { createConnection } from "./connection.ts";
 import { assistantConfig, modelCatalog } from "../lib/assistant/config.ts";
 import { preferenceRetentionDays, preferredLanguages } from "../lib/whatsapp/preferences.ts";
-import { enforceManagedModel } from "../lib/assistant/managed-model.ts";
+import { configuredManagedModel, enforceManagedModel } from "../lib/assistant/managed-model.ts";
 import { generateAnswer, maxAssistantOutputTokens } from "../lib/assistant/provider.ts";
 import { whatsappAutomationEnabled, whatsappAutomationLimit } from "../lib/whatsapp/automation.ts";
 import { costMicros, whatsappPriceConfiguration } from "../lib/whatsapp/pricing.ts";
@@ -59,13 +59,14 @@ export async function prepareWhatsAppReply(
     const [workspace] = await tx`select exists (
       select 1 from managed_workspace_provisions where business_id=${route.businessId}
     ) as managed`;
-    const config = assistantConfig.safeParse(enforceManagedModel(source.settings, workspace.managed));
     const handoff = async () => {
       await tx`update conversations set needs_human=true where id=${source.thread}`;
       await tx`insert into audit_events(business_id,action,target_id)
         values(${route.businessId},'whatsapp.automation.handoff',${source.thread})`;
       return { state: "handoff" as const };
     };
+    if (workspace.managed && !configuredManagedModel()) return handoff();
+    const config = assistantConfig.safeParse(enforceManagedModel(source.settings, workspace.managed));
     if (!config.success || modelCatalog[config.data.model].provider !== "openai" ||
         typeof source.body !== "string" || source.body.length > 3000) return handoff();
     const [savedPreference] = await tx`select language from whatsapp_customer_preferences
