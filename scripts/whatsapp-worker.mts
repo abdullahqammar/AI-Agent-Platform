@@ -40,6 +40,7 @@ if (process.argv.length !== 3 || (mode !== "--run" && mode !== "--check") || !ro
   let delay = 1000;
   let nextRetentionSweep = 0;
   let nextHeartbeat = 0;
+  let nextDegradedNotice = 0;
   console.log("AgentFlow WhatsApp worker started.", { routes: routes.length, allowSend, allowModel });
   try {
     while (!shutdown.signal.aborted) {
@@ -49,6 +50,7 @@ if (process.argv.length !== 3 || (mode !== "--run" && mode !== "--check") || !ro
           dispatch: allowSend && graphVersion ? { graphVersion, resolveCredential: ref => resolveWhatsAppCredential(client, ref) } : undefined,
           model: allowModel ? { resolveKey: () => readPlatformOpenAIKey(client), send: fetch } : undefined,
         });
+        if (stats.failedRoutes === routes.length) throw new Error("All worker routes failed");
         if (stats.recovered || stats.generation || stats.dispatch) console.log("WhatsApp worker progress.", stats);
         if (process.env.AGENTFLOW_PURGE_EXPIRED_CUSTOMER_PREFERENCES === "true" && preferenceRetentionDays() &&
             Date.now() >= nextRetentionSweep && !shutdown.signal.aborted) {
@@ -57,9 +59,18 @@ if (process.argv.length !== 3 || (mode !== "--run" && mode !== "--check") || !ro
           nextRetentionSweep = Date.now() + 60_000;
         }
         const now = performance.now();
-        if (now >= nextHeartbeat && !shutdown.signal.aborted) {
-          console.log("WhatsApp worker polling healthy.");
-          nextHeartbeat = now + 60_000;
+        if (stats.failedRoutes) {
+          nextHeartbeat = 0;
+          if (now >= nextDegradedNotice && !shutdown.signal.aborted) {
+            console.warn("WhatsApp worker route failures.", { failedRoutes: stats.failedRoutes, routes: routes.length });
+            nextDegradedNotice = now + 60_000;
+          }
+        } else {
+          nextDegradedNotice = 0;
+          if (now >= nextHeartbeat && !shutdown.signal.aborted) {
+            console.log("WhatsApp worker polling healthy.");
+            nextHeartbeat = now + 60_000;
+          }
         }
         delay = 1000;
       } catch {

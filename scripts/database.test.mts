@@ -364,7 +364,10 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           });
           return message;
         });
-        const stats = await runWhatsAppCycle(client, [route], { model });
+        const stats = await runWhatsAppCycle(client, [
+          { ...route, businessId: "invalid-fixture-id" }, route,
+        ], { model });
+        assert.equal(stats.failedRoutes, 1);
         assert.equal(stats.recovered, 1);
         assert.equal(stats.generation, 0);
         assert.equal(requests, 1);

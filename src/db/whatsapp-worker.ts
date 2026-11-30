@@ -67,23 +67,27 @@ export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], 
   model?: Parameters<typeof prepareWhatsAppReply>[3];
   signal?: AbortSignal;
 }) {
-  const stats = { recovered: 0, generation: 0, dispatch: 0 };
+  const stats = { recovered: 0, generation: 0, dispatch: 0, failedRoutes: 0 };
   for (const route of routes) {
     if (options.signal?.aborted) break;
     if (!route.agentId) continue;
-    const jobs = await candidates(client, route, Boolean(options.model && whatsappAutomationEnabled(route)));
-    stats.recovered += jobs.expired;
-    if (options.dispatch) {
-      for (const job of jobs.queued) {
-        if (options.signal?.aborted) return stats;
-        if (await dispatchWhatsAppReply(client, route, job.id, options.dispatch)) stats.dispatch++;
+    try {
+      const jobs = await candidates(client, route, Boolean(options.model && whatsappAutomationEnabled(route)));
+      stats.recovered += jobs.expired;
+      if (options.dispatch) {
+        for (const job of jobs.queued) {
+          if (options.signal?.aborted) return stats;
+          if (await dispatchWhatsAppReply(client, route, job.id, options.dispatch)) stats.dispatch++;
+        }
       }
-    }
-    if (options.model) {
-      for (const job of jobs.inbound) {
-        if (options.signal?.aborted) return stats;
-        if (await prepareWhatsAppReply(client, route, job.id, options.model)) stats.generation++;
+      if (options.model) {
+        for (const job of jobs.inbound) {
+          if (options.signal?.aborted) return stats;
+          if (await prepareWhatsAppReply(client, route, job.id, options.model)) stats.generation++;
+        }
       }
+    } catch {
+      stats.failedRoutes++;
     }
   }
   return stats;
