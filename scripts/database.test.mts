@@ -258,6 +258,12 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         const history = await tx.select().from(schema.messageDeliveryEvents).where(eq(schema.messageDeliveryEvents.messageId, ids[1]));
         assert.deepEqual(history.map(event => event.status), ["delivered"]);
       });
+      await storeWhatsAppReceipts(client, [
+        { ...receipt, messageId: ids[0], providerMessageId: "wamid.synthetic-outbound", state: "failed" },
+        { ...receipt, messageId: ids[0], providerMessageId: "wamid.synthetic-outbound",
+          state: "failed", occurredAt: new Date(receipt.occurredAt.getTime() - 1000) },
+        { ...receipt, state: "failed" },
+      ], [route]);
     });
 
     await t.test("opt-in Customer AI confines context and queues a single reply per source", async () => {
@@ -575,6 +581,8 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.ok(Number.isFinite(own.oldest_queued_ms));
         assert.equal(other.queued, 0);
         assert.equal(other.uncertain_delivery, 0);
+        assert.equal(own.recent_failed_deliveries, 1);
+        assert.equal(other.recent_failed_deliveries, 0);
         let calls = 0;
         const resolving = Promise.withResolvers<void>();
         const token = Promise.withResolvers<string>();

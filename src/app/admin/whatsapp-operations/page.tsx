@@ -21,7 +21,7 @@ async function Operations() {
   return <main className="assistant-studio">
     <Link href="/admin">Platform administration</Link>
     <h1>WhatsApp operations</h1>
-    <p>Queue and lease status across workspaces with configured WhatsApp routes.</p>
+    <p>Queue and lease status and delivery failures across workspaces with configured WhatsApp routes.</p>
     <p>Worker heartbeat and live provider health are unavailable here.</p>
     {rows.length === 0 && <p>No workspaces have configured WhatsApp routes.</p>}
     {rows.map(row => <section key={row.workspace_id}>
@@ -34,6 +34,7 @@ async function Operations() {
         </>}
         <dt>Uncertain deliveries</dt><dd>{row.uncertain_delivery}</dd>
         <dt>Blocked replies queued in the past 24 hours</dt><dd>{row.recent_blocked_replies}</dd>
+        <dt>Replies with a delivery failure in the past 24 hours</dt><dd>{row.recent_failed_deliveries}</dd>
         <dt>Active AI generation leases</dt><dd>{row.running}</dd>
         <dt>Expired AI generation leases</dt><dd>{row.expired}</dd>
       </dl>
