@@ -8,8 +8,14 @@ import { reviewLearningSignal } from "./actions";
 
 type Props = PageProps<"/workspaces/[businessId]/knowledge/review">;
 
-async function Review({ params }: Props) {
-  const { businessId } = await params;
+const pageSize = 40;
+const states = { pending: "Needs review", confirmed: "Confirmed", dismissed: "Dismissed" } as const;
+
+async function Review({ params, searchParams }: Props) {
+  const [{ businessId }, query] = await Promise.all([params, searchParams]);
+  const status = query.status === "confirmed" || query.status === "dismissed" ? query.status : "pending";
+  const page = typeof query.page === "string" && /^[1-9][0-9]{0,7}$/.test(query.page) ? Number(query.page) : 1;
+  const pageLink = (target: number, filter = status) => `?status=${filter}&page=${target}`;
   const rows = await asAssistantManager(businessId, ({ tx }) => tx.execute<{
     id: string; thread: string; agent_id: string; assistant: string; excerpt: string | null; review: string;
   }>(sql`
@@ -18,8 +24,8 @@ async function Review({ params }: Props) {
     join messages m on m.business_id=s.business_id and m.id=s.source_message_id
     join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
     join agents a on a.business_id=c.business_id and a.id=c.agent_id
-    where s.business_id=${businessId}
-    order by (s.review='pending') desc,s.created_at desc,s.id desc limit 40`)).catch((error: unknown) => {
+    where s.business_id=${businessId} and s.review=${status}
+    order by s.created_at desc,s.id desc limit ${pageSize + 1} offset ${(page - 1) * pageSize}`)).catch((error: unknown) => {
     if (error instanceof TenantAccessDenied) notFound();
     throw error;
   });
@@ -28,8 +34,13 @@ async function Review({ params }: Props) {
     <Link href={base + "/knowledge"}>Business Connect</Link>
     <h1>Knowledge review</h1>
     <p>Review questions flagged when an assistant requested staff help. Confirming a gap leaves your published knowledge unchanged.</p>
-    {rows.length === 0 && <p>No review items yet.</p>}
-    {rows.map(row => <section key={row.id} aria-label={`Review item for ${row.assistant}`}>
+    <nav aria-label="Review status">
+      {(Object.keys(states) as (keyof typeof states)[]).map(filter => <p key={filter}>
+        <Link href={pageLink(1, filter)} aria-current={filter === status ? "page" : undefined}>{states[filter]}</Link>
+      </p>)}
+    </nav>
+    {rows.length === 0 && <p>No review items on this page.</p>}
+    {rows.slice(0, pageSize).map(row => <section key={row.id} aria-label={`Review item for ${row.assistant}`}>
       <h2>{row.assistant}</h2>
       <p>{row.review === "pending" ? "Needs review" : row.review === "confirmed" ? "Gap confirmed" : "Dismissed"}</p>
       {row.excerpt && <blockquote className="learning-excerpt">{row.excerpt}</blockquote>}
@@ -41,6 +52,10 @@ async function Review({ params }: Props) {
         </> : <button name="review" value="pending">Reopen review</button>}
       </form>
     </section>)}
+    {(page > 1 || rows.length > pageSize) && <nav aria-label="Review pages">
+      {page > 1 && <p><Link href={pageLink(page - 1)}>Previous page</Link></p>}
+      {rows.length > pageSize && <p><Link href={pageLink(page + 1)}>Next page</Link></p>}
+    </nav>}
   </main>;
 }
 
