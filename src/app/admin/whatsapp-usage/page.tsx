@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getConnection } from "@/db/connection";
+import { readUncertainWhatsAppCosts } from "@/db/whatsapp-cost-reconciliation";
 import { verifiedSession } from "@/lib/workspace";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
 
@@ -14,13 +15,19 @@ async function Usage() {
   const session = await verifiedSession();
   if (!session) notFound();
 
-  const rows = await getConnection().begin(async tx => {
+  const report = await getConnection().begin("read only", async tx => {
     const [admin] = await tx`select 1 from platform_admins where user_id=${session.user.id}`;
     if (!admin) return null;
     const groups = [];
+    const unresolved = [];
     const workspaceIds = new Set(configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).map(route => route.businessId));
     for (const workspaceId of workspaceIds) {
       await tx`select set_config('agentflow.business_id', ${workspaceId}, true)`;
+      const summary = await readUncertainWhatsAppCosts(tx, workspaceId);
+      if (summary.uncertain_attempts > 0) {
+        const [workspace] = await tx<{ name: string }[]>`select name from businesses where id=${workspaceId}`;
+        if (workspace) unresolved.push({ workspaceId, name: workspace.name, ...summary });
+      }
       const usage = await tx<{
         business: string; assistant_id: string; assistant: string; model: string; price_version: string | null; attempts: number;
         input_tokens: string; output_tokens: string; estimated: string; held: string; unpriced: number;
@@ -37,15 +44,16 @@ async function Usage() {
         group by b.id,a.id,b.name,a.name,t.model,t.price_version order by b.name,a.name,t.model,t.price_version`;
       groups.push(...usage.map(row => ({ ...row, key: `${workspaceId}-${row.assistant_id}-${row.model}-${row.price_version}` })));
     }
-    return groups;
+    unresolved.sort((a, b) => a.name.localeCompare(b.name) || a.workspaceId.localeCompare(b.workspaceId));
+    return { groups, unresolved };
   });
-  if (!rows) notFound();
+  if (!report) notFound();
 
   return <main className="assistant-studio">
     <Link href="/workspaces">Your workspaces</Link>
     <h1>WhatsApp AI usage</h1>
     <p>Today in UTC across configured WhatsApp workspaces. Costs reflect configured rates and recorded usage.</p>
-    {rows.length === 0 ? <p>No WhatsApp AI attempts recorded today.</p> : rows.map(row => (
+    {report.groups.length === 0 ? <p>No WhatsApp AI attempts recorded today.</p> : report.groups.map(row => (
       <section key={row.key}>
         <h2>{row.business} · {row.assistant}</h2>
         <p>{row.model}{row.price_version ? ` · Rate version ${row.price_version}` : ""}</p>
@@ -54,6 +62,18 @@ async function Usage() {
         {row.unpriced > 0 && <p>{row.unpriced} attempts recorded without prices.</p>}
       </section>
     ))}
+    <section aria-labelledby="unresolved-costs">
+      <h2 id="unresolved-costs">Unresolved AI costs</h2>
+      <p>Uncertain attempts across all dates for configured WhatsApp workspaces. Reserved amounts are estimates held at execution time.</p>
+      {report.unresolved.length === 0 ? <p>No unresolved attempts.</p> : <ul>
+        {report.unresolved.map(row => <li key={row.workspaceId}>
+          <strong>{row.name}</strong>
+          <p>{row.uncertain_attempts} uncertain attempts · {usd(row.reserved_micros)} reserved</p>
+          {row.oldest_attempt_date && <p>Oldest attempt {row.oldest_attempt_date} UTC</p>}
+          {row.unpriced_attempts > 0 && <p>{row.unpriced_attempts} attempts without a recorded reservation.</p>}
+        </li>)}
+      </ul>}
+    </section>
   </main>;
 }
 

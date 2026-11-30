@@ -1,3 +1,4 @@
+import { readUncertainWhatsAppCosts } from "../src/db/whatsapp-cost-reconciliation.ts";
 import { readWhatsAppOperations } from "../src/db/whatsapp-operations.ts";
 import { purgeExpiredCustomerPreferences } from "../src/db/customer-preference-retention.ts";
 import { sealCredential } from "../src/lib/assistant/credential-vault.ts";
@@ -420,6 +421,19 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           assert.equal(signals[0].sourceMessageId, gapSource.id);
           assert.equal(signals[0].review, "pending");
           assert.equal((await tx.select().from(schema.knowledgeDocuments)).length, 0);
+        });
+        await client.begin(async tx => {
+          const priorDay = "2025-01-02";
+          await tx`select set_config('agentflow.business_id', ${a}, true)`;
+          await tx`update whatsapp_ai_attempts set created_at=${priorDay}::date at time zone 'UTC'
+            where business_id=${a} and state='uncertain' and reserved_cost_micros is not null`;
+          const summary = await readUncertainWhatsAppCosts(tx, a);
+          assert.equal(summary.oldest_attempt_date, priorDay);
+          assert.equal(summary.uncertain_attempts, 2);
+          assert.equal(summary.reserved_micros, "18");
+          assert.equal(summary.unpriced_attempts, 1);
+          await tx`select set_config('agentflow.business_id', ${b}, true)`;
+          assert.equal((await readUncertainWhatsAppCosts(tx, a)).uncertain_attempts, 0);
         });
         const foreignSignals = await client.begin(async tx => {
           await tx`select set_config('agentflow.business_id', ${b}, true)`;
