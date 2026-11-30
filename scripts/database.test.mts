@@ -1,3 +1,4 @@
+import { readWhatsAppOperations } from "../src/db/whatsapp-operations.ts";
 import { purgeExpiredCustomerPreferences } from "../src/db/customer-preference-retention.ts";
 import { sealCredential } from "../src/lib/assistant/credential-vault.ts";
 import { resolveWhatsAppCredential, whatsappCredentialRef } from "../src/lib/whatsapp/credentials.ts";
@@ -470,6 +471,9 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         await client`insert into platform_admins(user_id) values(${actor})`;
         await client`insert into managed_workspace_provisions(request_id,business_id,owner_subject,admin_subject)
           values(${randomUUID()},${a},${subject},${actor})`;
+        assert.equal(await readWhatsAppOperations(client, user, [a, b]), null);
+        assert.deepEqual(await readWhatsAppOperations(client, actor, []), []);
+        const [baseline] = (await readWhatsAppOperations(client, actor, [a]))!;
         await withTenant(request, permission, async ({ tx, membershipId }) => {
           const [thread] = await tx.select().from(schema.conversations).where(eq(schema.conversations.channelId, bound.id));
           for (const id of jobs) {
@@ -480,6 +484,14 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         });
         assert.equal(await setManagedWhatsAppSuspension(client, subject, a, true), "denied");
         assert.equal(await setManagedWhatsAppSuspension(client, actor, b, true), "unavailable");
+        const operations = (await readWhatsAppOperations(client, actor, [a, a, b]))!;
+        assert.equal(operations.length, 2);
+        const own = operations.find(row => row.workspace_id === a)!;
+        const other = operations.find(row => row.workspace_id === b)!;
+        assert.equal(own.queued, baseline.queued + 2);
+        assert.ok(Number.isFinite(own.oldest_queued_ms));
+        assert.equal(other.queued, 0);
+        assert.equal(other.uncertain_delivery, 0);
         let calls = 0;
         const resolving = Promise.withResolvers<void>();
         const token = Promise.withResolvers<string>();

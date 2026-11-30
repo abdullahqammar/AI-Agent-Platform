@@ -1,0 +1,47 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { getConnection } from "@/db/connection";
+import { readWhatsAppOperations } from "@/db/whatsapp-operations";
+import { configuredRoutes } from "@/lib/whatsapp/delivery";
+import { verifiedSession } from "@/lib/workspace";
+
+const utc = new Intl.DateTimeFormat("en", {
+  dateStyle: "medium", timeStyle: "medium", timeZone: "UTC",
+});
+
+async function Operations() {
+  const session = await verifiedSession();
+  if (!session) notFound();
+
+  const routes = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES);
+  const rows = await readWhatsAppOperations(getConnection(), session.user.id, routes.map(route => route.businessId));
+  if (!rows) notFound();
+
+  return <main className="assistant-studio">
+    <Link href="/workspaces">Your workspaces</Link>
+    <h1>WhatsApp operations</h1>
+    <p>Queue and lease status across workspaces with configured WhatsApp routes.</p>
+    <p>Worker heartbeat and live provider health are unavailable here.</p>
+    {rows.length === 0 && <p>No workspaces have configured WhatsApp routes.</p>}
+    {rows.map(row => <section key={row.workspace_id}>
+      <h2>{row.name}</h2>
+      <p>{row.whatsapp_suspended ? "WhatsApp processing paused" : "WhatsApp processing allowed"}</p>
+      <dl>
+        <dt>Queued replies</dt><dd>{row.queued}</dd>
+        {row.oldest_queued_ms !== null && <>
+          <dt>Oldest queued reply</dt><dd>{utc.format(row.oldest_queued_ms)} UTC</dd>
+        </>}
+        <dt>Uncertain deliveries</dt><dd>{row.uncertain_delivery}</dd>
+        <dt>Active AI generation leases</dt><dd>{row.running}</dd>
+        <dt>Expired AI generation leases</dt><dd>{row.expired}</dd>
+      </dl>
+    </section>)}
+  </main>;
+}
+
+export default function Page() {
+  return <Suspense fallback={<p className="loading">Loading WhatsApp operations…</p>}>
+    <Operations />
+  </Suspense>;
+}

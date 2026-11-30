@@ -154,3 +154,8 @@ Workspace owners can rotate or revoke a write-only WhatsApp token from **WhatsAp
 
 
 Business Connect includes **Review knowledge gaps**. A successful model turn that requests handoff can create a tenant-scoped review item. Staff confirm, dismiss or reopen it independently of publication. Reply-language retention and allowed locales are deployment-configured. Unconfigured retention disables new saves and model use.
+
+
+## WhatsApp operations
+
+Platform administrators can open **Your workspaces → WhatsApp operations** to see the paused state, queued replies and oldest queue entry, uncertain deliveries, and current or expired AI generation leases for workspaces with configured routes. The page uses aggregate database records and exposes no message text or credentials. PostgreSQL tests covered unauthorized access and separation of counts across workspaces. Chromium verified the administrator entry, access denial and mobile layout using a synthetic workspace. Worker heartbeat and live provider health remain unavailable on this page.

@@ -21,7 +21,7 @@ async function WorkspaceList() {
       if (!(error instanceof TenantAccessDenied)) throw error;
     }
   }
-  return <EntryShell><h1>Your workspaces</h1><ul>{workspaces.map(({ business, role }) => <li key={business.id}><Link href={`/dashboard?businessId=${business.id}`}>{business.name}</Link> · {role}</li>)}</ul><Link href="/workspaces/new">Create a workspace</Link><p><Link href="/workspaces/managed-setup">Get a managed setup code</Link></p>{platformAdmin && <p><Link href="/admin/settings/site-identity">Platform settings</Link> · <Link href="/admin/managed-workspaces">Managed workspace setup</Link> · <Link href="/admin/ai-credentials">AI credentials</Link> · <Link href="/admin/whatsapp-usage">WhatsApp AI usage</Link></p>}</EntryShell>;
+  return <EntryShell><h1>Your workspaces</h1><ul>{workspaces.map(({ business, role }) => <li key={business.id}><Link href={`/dashboard?businessId=${business.id}`}>{business.name}</Link> · {role}</li>)}</ul><Link href="/workspaces/new">Create a workspace</Link><p><Link href="/workspaces/managed-setup">Get a managed setup code</Link></p>{platformAdmin && <p><Link href="/admin/settings/site-identity">Platform settings</Link> · <Link href="/admin/managed-workspaces">Managed workspace setup</Link> · <Link href="/admin/ai-credentials">AI credentials</Link> · <Link href="/admin/whatsapp-usage">WhatsApp AI usage</Link> · <Link href="/admin/whatsapp-operations">WhatsApp operations</Link></p>}</EntryShell>;
 }
 
 export default function Page() {
