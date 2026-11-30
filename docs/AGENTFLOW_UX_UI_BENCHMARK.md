@@ -44,3 +44,10 @@ The workspace dashboard now opens **Business Connect** at the existing knowledge
 | Manage the business | Team and Permissions owns human roles. Settings owns workspace preferences. Analytics and Usage distinguishes provider costs, subscription charges and business outcomes. Platform administration is separate. |
 
 Only working destinations enter navigation. Mobile acceptance includes switching workspace during a draft, reading source dates, reviewing a proposed action and distinguishing a private Copilot session from a customer conversation.
+
+
+## Workspace navigation and WhatsApp onboarding
+
+- BUG-MATE's `src/components/dashboard-shell.tsx` keeps workflow destinations visible as the task changes. AgentFlow now uses the same role-aware navigation on the overview, WhatsApp setup, assistant studio, Business Connect, handoff inbox, and Team.
+- StudyForge's `frontend/src/Tour.tsx` guides users toward a concrete next action. AgentFlow uses an inline checklist to guide an owner from a saved account draft to assistant preparation and connection verification.
+- Onplas's `OrderStatusStepper.tsx` and `SectionSidebarNav.tsx` derive progress and current-page indicators from real state. AgentFlow distinguishes a saved draft from a verified connection and checks for a published assistant in the selected workspace.

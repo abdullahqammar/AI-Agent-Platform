@@ -97,3 +97,19 @@ export async function changeTeam(business: string, form: FormData) {
   revalidatePath(`/workspaces/${business}/team`);
   if (action === "leave") redirect("/workspaces");
 }
+
+export async function setLocalInferencePreference(business: string, form: FormData) {
+  const enabled = z.enum(["enabled", "disabled"]).parse(form.get("preference")) === "enabled";
+  await withWorkspaceRoles(business, ["Owner"], async ({ tx, membershipId }) => {
+    const changed = await tx.execute(sql`update businesses set local_inference_enabled=${enabled}
+      where id=${business} and local_inference_enabled is distinct from ${enabled} returning id`);
+    if (changed.length) {
+      const event = enabled ? "feature.local_inference.enabled" : "feature.local_inference.disabled";
+      await tx.execute(sql`insert into audit_events(business_id,membership_id,action,target_id)
+        values(${business},${membershipId},${event},${business})`);
+    }
+  });
+  const path = `/workspaces/${business}/team`;
+  revalidatePath(path);
+  redirect(path + (enabled ? "?featurePreference=enabled" : "?featurePreference=disabled"));
+}

@@ -6,7 +6,7 @@ import { identityIssuer } from "@/db/workspace";
 import { withTenant, TenantAccessDenied } from "@/db";
 import { permissions } from "@/db/permissions";
 
-type Context = Parameters<Parameters<typeof withTenant>[2]>[0] & { staffName: string };
+type Context = Parameters<Parameters<typeof withTenant>[2]>[0] & { staffName: string; staffEmail: string };
 export async function withWorkspaceRoles<T>(
   businessId: string,
   roles: string[],
@@ -29,7 +29,7 @@ export async function withWorkspaceRoles<T>(
         sql`,`,
       )})`);
       if (!owner) throw new TenantAccessDenied();
-      return operation({ ...ctx, staffName: session.user.name });
+      return operation({ ...ctx, staffName: session.user.name, staffEmail: session.user.email });
     },
   );
 }
@@ -43,4 +43,12 @@ export function asAssistantManager<T>(
     ["Owner", "Assistant manager"],
     operation,
   );
+}
+
+export async function localInferencePreference(tx: Context["tx"], businessId: string) {
+  const [workspace] = await tx.execute<{ local_inference_enabled: boolean | null }>(
+    sql`select local_inference_enabled from businesses where id=${businessId}`,
+  );
+  if (!workspace) throw new TenantAccessDenied();
+  return workspace.local_inference_enabled;
 }

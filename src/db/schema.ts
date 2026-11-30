@@ -22,6 +22,8 @@ export const businesses = pgTable("businesses", {
   name: text("name").notNull(),
   timezone: text("timezone").notNull(),
   description: text("description"),
+  localInferenceEnabled: boolean("local_inference_enabled"),
+  whatsappSetup: jsonb("whatsapp_setup").$type<{ accountId: string; phoneNumberId: string }>(),
 }).enableRLS();
 
 export const users = pgTable("users", {
@@ -164,6 +166,24 @@ export const channelConnections = pgTable("channel_connections", {
   unique().on(t.provider, t.externalAccountId),
   unique().on(t.credentialRef),
   check("channel_credential_is_reference", sql`${t.credentialRef} ~ ('^agentflow/channels/' || ${t.businessId}::text || '/' || ${t.id}::text || '$')`),
+]).enableRLS();
+
+export const whatsappInboundEvents = pgTable("whatsapp_inbound_events", {
+  id: id(),
+  businessId: businessId(),
+  createdAt: createdAt(),
+  channelId: uuid("channel_id").notNull(),
+  providerMessageId: text("provider_message_id").notNull(),
+  sender: text("sender").notNull(),
+  body: text("body").notNull(),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+}, (t) => [
+  unique().on(t.businessId, t.channelId, t.providerMessageId),
+  foreignKey({
+    name: "whatsapp_inbound_channel_tenant_fk",
+    columns: [t.businessId, t.channelId],
+    foreignColumns: [channelConnections.businessId, channelConnections.id],
+  }),
 ]).enableRLS();
 
 export const agentChannels = pgTable("agent_channels", {

@@ -12,6 +12,8 @@ The approved OpenAI adapter uses gpt-4.1-mini and api.openai.com. Set AGENTFLOW_
 
 Chromium exercised template selection, draft save, hours Q&A, persisted history, handoff, publish, disable and denial to a separately authenticated user at 1440×900 and 390×844. The model response and token counts were simulated. Authentication, server actions, database storage and isolation used the real local stack. Browser tests create synthetic accounts and workspaces.
 
+Version-test replies display the recorded model and token counts. The knowledge panel links shared sources to Business Connect and identifies the exact revision included in the test, including whether it was superseded or retired. Published conversations keep this diagnostic information out of the conversation UI.
+
 Run the provider contract tests with `node --test scripts/assistant-provider.test.mts`. For the simulated demo, run the following in separate terminals from the repository root after local setup and migrations:
 
 ```sh

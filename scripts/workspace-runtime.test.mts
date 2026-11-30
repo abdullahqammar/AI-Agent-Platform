@@ -86,6 +86,12 @@ test("authenticated workspace onboarding and tenant isolation", async (t) => {
       }
       assert.notEqual(users[0].business, users[1].business);
     });
+    await t.test("direct model checks require membership and enabled local inference", async () => {
+      const path = `/api/workspaces/${users[0].business}/local-model?model=qwen2.5%3A7b`;
+      assert.equal((await request(path)).status, 404);
+      assert.equal((await request(path, users[1])).status, 404);
+      assert.equal((await request(path, users[0])).status, 403);
+    });
     await t.test("dashboard links enforce membership in the requested workspace", async () => {
       const path = "/dashboard?businessId=" + users[0].business;
       const own = await (await request(path, users[0])).text();

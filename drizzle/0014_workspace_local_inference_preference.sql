@@ -1,0 +1,1 @@
+ALTER TABLE "businesses" ADD COLUMN "local_inference_enabled" boolean;

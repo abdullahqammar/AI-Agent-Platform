@@ -22,11 +22,22 @@ with sync_playwright() as pw:
         owner.locator('select').select_option('UTC')
         owner.get_by_role('button', name='Create workspace').click()
         owner.get_by_role('link', name='Team', exact=True).click()
+        expect(owner.get_by_text('Local inference preference: Deployment default')).to_be_visible()
+        owner.get_by_role('button', name='Enable local inference').click()
+        owner.wait_for_url('**/team?featurePreference=enabled')
+        owner.reload()
+        expect(owner.get_by_text('Local inference preference: Enabled')).to_be_visible()
+        endpoint = owner.url.split('?', 1)[0].replace('/workspaces/', '/api/workspaces/').replace('/team', '/local-model?model=qwen2.5%3A7b')
+        assert owner.request.get(endpoint).status == 403
+        owner.get_by_role('button', name='Disable local inference').click()
+        owner.wait_for_url('**/team?featurePreference=disabled')
+        owner.reload()
+        expect(owner.get_by_text('Local inference preference: Disabled')).to_be_visible()
         owner.get_by_label('Recipient email').fill(email)
         owner.get_by_label('Invitation role').select_option('Assistant manager')
         owner.get_by_role('button', name='Create invitation link').click()
         link = owner.get_by_label('Private invitation link').input_value()
-        team = owner.url
+        team = owner.url.split('?', 1)[0]
         member.goto(link)
         expect(member.get_by_role('link', name='Register')).to_be_visible()
         register(member, 'Team member', email)
@@ -41,6 +52,11 @@ with sync_playwright() as pw:
         member.goto(link)
         member.get_by_role('button', name='Accept invitation').click()
         member.wait_for_url('**/dashboard?businessId=*')
+        dashboard = member.url
+        member.goto(team)
+        expect(member.get_by_role('heading', name='Workspace team')).to_be_visible()
+        expect(member.get_by_role('heading', name='Feature preferences')).to_have_count(0)
+        member.goto(dashboard)
         member.get_by_role('link', name='AI assistants').click()
         expect(member.get_by_role('heading', name='Business assistants')).to_be_visible()
         studio = member.url

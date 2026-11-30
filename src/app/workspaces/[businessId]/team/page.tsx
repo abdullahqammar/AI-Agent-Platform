@@ -3,11 +3,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { sql } from "drizzle-orm";
 import { TenantAccessDenied } from "@/db";
-import { withWorkspaceRoles } from "../assistant/store";
+import { localInferencePreference, withWorkspaceRoles } from "../assistant/store";
 import { InviteForm } from "./invite-form";
-import { changeTeam } from "./actions";
-async function Team({ params }: PageProps<"/workspaces/[businessId]/team">) {
+import { changeTeam, setLocalInferencePreference } from "./actions";
+async function Team({ params, searchParams }: PageProps<"/workspaces/[businessId]/team">) {
   const { businessId } = await params;
+  const query = await searchParams;
   const data = await withWorkspaceRoles(
     businessId,
     ["Owner", "Assistant manager", "Viewer"],
@@ -22,7 +23,8 @@ async function Team({ params }: PageProps<"/workspaces/[businessId]/team">) {
         ? await tx.execute(sql`select id,email,role,case when status='pending' and expires_at<=now() then 'expired' else status end as state
       from workspace_invitations order by email`)
         : [];
-      return { members, owner, invites, membershipId };
+      const inferencePreference = owner ? await localInferencePreference(tx, businessId) : null;
+      return { members, owner, invites, membershipId, inferencePreference };
     },
   ).catch((e) => {
     if (e instanceof TenantAccessDenied) notFound();
@@ -43,6 +45,18 @@ async function Team({ params }: PageProps<"/workspaces/[businessId]/team">) {
             configure, test and publish its assistants.
           </p>
           <InviteForm business={businessId} />
+        </section>
+      )}
+      {data.owner && (
+        <section>
+          <h2>Feature preferences</h2>
+          {(query.featurePreference === "enabled" || query.featurePreference === "disabled") && <p role="status">Preference saved.</p>}
+          <p>Local inference also requires a platform release and a workspace entitlement.</p>
+          <p>Local inference preference: {data.inferencePreference === null ? "Deployment default" : data.inferencePreference ? "Enabled" : "Disabled"}</p>
+          <form action={setLocalInferencePreference.bind(null, businessId)}>
+            <button name="preference" value="enabled" disabled={data.inferencePreference === true}>Enable local inference</button>
+            <button name="preference" value="disabled" disabled={data.inferencePreference === false}>Disable local inference</button>
+          </form>
         </section>
       )}
       <section>

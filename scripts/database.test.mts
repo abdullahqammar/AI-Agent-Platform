@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { eq } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { createConnection } from "../src/db/connection.ts";
 import * as schema from "../src/db/schema.ts";
+import { storeWhatsAppDelivery } from "../src/db/whatsapp-inbound.ts";
 import { createTenantAccess, TenantAccessDenied } from "../src/db/tenant.ts";
 
 function postgresError(code: string, constraint?: string) {
@@ -137,6 +138,27 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
       }), postgresError("23503", "catalogue_refresh_source_fk"));
     });
 
+    await t.test("signed-delivery storage deduplicates and rolls back mixed invalid batches", async () => {
+      const phone = String(randomInt(100000000, 999999999));
+      const route = { businessId: a, accountId: "12345", phoneNumberId: phone };
+      const event = { ...route, id: "wamid.synthetic", sender: "1234567890", body: "Hello", occurredAt: new Date() };
+      await withTenant(request, permission, ({ tx }) => tx.insert(schema.channelConnections).values({
+        businessId: a, provider: "whatsapp", externalAccountId: phone,
+      }));
+      await Promise.all([storeWhatsAppDelivery(client, [event], [route]), storeWhatsAppDelivery(client, [event], [route])]);
+      await assert.rejects(storeWhatsAppDelivery(client, [{ ...event, id: "new" }, { ...event, accountId: "54321" }], [route]));
+      await assert.rejects(storeWhatsAppDelivery(client, [event], [{ ...route, businessId: b }]));
+      await withTenant(request, permission, async ({ tx }) => {
+        const rows = await tx.select().from(schema.whatsappInboundEvents);
+        assert.deepEqual(rows.map(row => row.providerMessageId), [event.id]);
+      });
+      const foreign = await client.begin(async tx => {
+        await tx`select set_config('agentflow.business_id', ${b}, true)`;
+        return tx`select id from whatsapp_inbound_events`;
+      });
+      assert.equal(foreign.length, 0);
+    });
+
     await t.test("timezone validation rejects abbreviations", async () => {
       await assert.rejects(withTenant(request, permission, async ({ tx }) => {
         await tx.insert(schema.locations).values({ businessId: a, name: "Test location", timezone: "PST" });
@@ -147,6 +169,8 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
       if (seeded) await client.begin(async (tx) => {
         for (const business of businesses) {
           await tx`SELECT set_config('agentflow.business_id', ${business}, true)`;
+          await tx`DELETE FROM whatsapp_inbound_events WHERE business_id = ${business}`;
+          await tx`DELETE FROM channel_connections WHERE business_id = ${business}`;
           await tx`DELETE FROM knowledge_documents WHERE id = ${otherCatalogue} AND business_id = ${business}`;
           await tx`DELETE FROM agents WHERE id = ${ownAgent} AND business_id = ${business}`;
           await tx`DELETE FROM role_permissions WHERE business_id = ${business}`;

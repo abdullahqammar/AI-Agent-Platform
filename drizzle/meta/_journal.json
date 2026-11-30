@@ -99,6 +99,27 @@
       "when": 1795601120220,
       "tag": "0013_identity_images",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795971077966,
+      "tag": "0014_workspace_local_inference_preference",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1795974792503,
+      "tag": "0015_whatsapp_setup_draft",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796012194971,
+      "tag": "0016_whatsapp_inbound_events",
+      "breakpoints": true
     }
   ]
 }

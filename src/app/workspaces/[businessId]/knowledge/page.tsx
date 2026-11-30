@@ -77,7 +77,7 @@ async function Library({ params, searchParams }: Props) {
       const retired = fact.revision <= fact.cutoff;
       const assignedDrafts = drafts.filter(draft => draft.key === fact.key);
       const activeReleases = releases.filter(release => release.key === fact.key);
-      return <section key={fact.id} aria-label={fact.title}>
+      return <section key={fact.id} id={`source-${fact.key}`} aria-label={fact.title}>
         <h2>{fact.title}</h2>{fact.is_faq && <p>FAQ</p>}<p>Revision {fact.revision}{retired ? " · Retired" : ""}</p><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{fact.body}</p>
         {activeReleases.length > 0 && <>
           <h3>Enabled assistants using this source</h3>

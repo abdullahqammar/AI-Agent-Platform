@@ -2,6 +2,12 @@
 
 The full capability inventory and release requirements are in section 6 of the master product blueprint.
 
+## First MVP release
+
+A business owner should be able to enter business details and approved knowledge, test and publish an assistant, connect a WhatsApp Business number, and manage conversations and human handoffs from AgentFlow without writing code. WhatsApp is the first external channel. Website chat follows WhatsApp acceptance.
+
+Complete signed webhook intake and durable deduplication before enabling real deliveries. Then link verified numbers to an authorized workspace and published assistant, add guided connection and test steps, and verify a reply and staff takeover with an approved Meta test number. Workspace owners can save their Meta account and phone number IDs as an audited draft from the dashboard. The draft does not activate a channel. The webhook authenticates Meta deliveries and stores deduplicated text messages for deployment-authorized routes under workspace row-level security. Route configuration requires a matching WhatsApp channel record and an explicit account, phone-number ID, and workspace mapping in `AGENTFLOW_WHATSAPP_ROUTES`. The workspace setup draft does not provision a route. Unrouted text returns a retryable response. Inbox projection, assistant processing, and outbound replies remain pending.
+
 | Milestone | Dependency | Acceptance |
 | --- | --- | --- |
 | Core account and workspace isolation | Local auth and PostgreSQL | Registration, multi-business creation, switching and denial of foreign IDs in the browser and API |
@@ -22,7 +28,7 @@ In-app handoff triage now supports workspace-wide discovery, claiming and releas
 | --- | --- | --- |
 | Core workspaces and teams | Implemented and locally exercised | Maintain isolation and revocation checks as new surfaces are added. |
 | First AI employee | In-app drafts, publishing, shared FAQs, test history, staff handoff and a local model installation check are implemented | On the AgentFlow host with Ollama, get an answer from assigned knowledge, reload the conversation, then trigger and verify a handoff. |
-| Platform administration | Platform authority and Site Identity text settings implemented | Verify secure image uploads, replacement, fallback and independent sharing settings. |
+| Platform administration | Site Identity text, image uploads, fallback, and sharing settings verified locally on desktop and mobile | Verify metadata and public asset delivery in the approved deployed environment. |
 | Stage 1 channels and business workflows | In-app channel available. External channel acceptance open | Verify WhatsApp webhook signatures, duplicate delivery handling and staff takeover using an authorized test number. |
 | Stage 2 commercial controls | Planned, unreleased | Enforce platform availability, plan entitlements and workspace preferences server-side. Verify workspace billing events and usage attribution before commercial activation. |
 | Stage 3 workforce operations | Planned, unreleased | Verify bounded multi-agent handoffs, retries, budgets, additional channels and reporting under the same permissions and feature controls. |
@@ -45,4 +51,17 @@ The playground now records the knowledge supplied to successful test replies. Ow
 
 Connector priority weighs repeated customer demand, a clear system of record, least-privilege scopes, test accounts and maintenance burden. After catalogue/import and website pilots, compare Shopify and WooCommerce for inventory, calendar systems for booking availability, HubSpot and Salesforce for CRM, and Drive, Sheets, Microsoft 365 or WordPress for selected content. ERP/suppliers and payment/order mutations need stronger approval and reconciliation. Each new vendor needs a named pilot and verified scopes before production enablement.
 
-Platform administrator authorization and versioned Site Identity text settings now underpin the administration area. Next extend the same settings and audit history with validated primary/alternate logos, favicon, app icon, and sharing image. Keep public reads limited to explicitly published identity data. Independently editable social metadata and asset replacement need acceptance alongside the existing text workflow before marking Site Identity complete.
+Platform administrator authorization and versioned Site Identity settings underpin the administration area. Local production-browser acceptance covers image slots, fallback, validation, and independent social metadata. Keep public reads limited to explicitly published identity data and verify asset delivery again on the deployed host.
+
+## Four-week delivery target
+
+| Week | Delivery focus | Evidence |
+| --- | --- | --- |
+| 1 | Feature controls, Site Identity, and first-assistant acceptance | Denial at server entry points, local regression tests, and an approved live-provider reply with a persisted handoff |
+| 2 | Business Connect and workspace usability | Test source review, revision provenance, assignment, and revocation in the workspace |
+| 3 | Channel reliability and commercial controls | Verify signed, deduplicated WhatsApp delivery with an approved test number. Verify entitlement and usage attribution locally |
+| 4 | Release readiness | Verify recovery, isolation, and accessibility for completed capabilities. Record open acceptance evidence and owner release decisions |
+
+Use BUG-MATE’s `src/components/dashboard-shell.tsx` and `src/components/analysis-results.tsx` as references for stable navigation and evidence panels. Apply these patterns to the assistant directory, handoff inbox, and operational audit views. Use StudyForge’s `frontend/src/Source.tsx` and `frontend/src/Tour.tsx` as references for source inspection and optional onboarding. Adapt the patterns to AgentFlow’s own interface and preserve server-side tenant checks when exposing evidence.
+
+The first feature-control policy gates workspace Ollama checks and reply execution. The server reads comma-separated feature names from `AGENTFLOW_RELEASED_FEATURES` and exact `workspace UUID:feature` entries from `AGENTFLOW_WORKSPACE_ENTITLEMENTS` and `AGENTFLOW_WORKSPACE_FEATURE_PREFERENCES`. For local inference, use the feature identifier `local-inference`. Leave entries absent to deny access. Workspace owners can set an audited preference from the Team page. An explicit workspace preference overrides the deployment preference default. Platform release and workspace plan assignments are deployment-controlled. Define plan features in `AGENTFLOW_FEATURE_PLANS` as a JSON object such as `{"standard":[],"managed-inference":["local-inference"]}`. Assign plans in `AGENTFLOW_WORKSPACE_PLANS` as a JSON object keyed by workspace UUID with plan keys as values. When either plan setting is present, both must be valid and the assigned plan must include the feature. When both are absent, existing direct entitlement configuration is used. This plan assignment does not activate billing or paid subscriptions.

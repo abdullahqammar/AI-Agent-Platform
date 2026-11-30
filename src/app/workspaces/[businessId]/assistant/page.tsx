@@ -7,10 +7,16 @@ import { notFound } from "next/navigation";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { TenantAccessDenied } from "@/db";
-import { assistantConfig, businessTemplate, modelCatalog, usesRetiredModel } from "@/lib/assistant/config";
+import { approvedModel, assistantConfig, businessTemplate, modelCatalog, usesRetiredModel } from "@/lib/assistant/config";
 import { act } from "./actions";
 import { Editor, SendMessage } from "./editor";
 import { asAssistantManager } from "./store";
+
+const measuredUsage = z.object({
+  model: approvedModel,
+  inputTokens: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative(),
+});
 
 type Props = PageProps<"/workspaces/[businessId]/assistant">;
 async function Studio({ params, searchParams }: Props) {
@@ -43,7 +49,7 @@ async function Studio({ params, searchParams }: Props) {
     const selected = threads.find((t) => t.id === thread);
     const messages = selected
       ? await tx.execute(
-          sql`select m.id,m.direction,m.body,m.knowledge_indexes,m.staff_membership_id,s.display_name from messages m left join business_memberships s on s.business_id=m.business_id and s.id=m.staff_membership_id where m.conversation_id=${thread} order by m.occurred_at,m.id`,
+          sql`select m.id,m.direction,m.body,m.usage,m.knowledge_indexes,m.staff_membership_id,s.display_name from messages m left join business_memberships s on s.business_id=m.business_id and s.id=m.staff_membership_id where m.conversation_id=${thread} order by m.occurred_at,m.id`,
         )
       : [];
     const [assignment] = selected?.needs_human ? await tx.execute(sql`select id from conversation_assignments
@@ -99,7 +105,14 @@ async function Studio({ params, searchParams }: Props) {
       {thread && (
         <section className="chat-panel">
           <h2>Conversation with {String(data.selected?.name)}</h2>
-          {data.messages.map(m => (
+          {data.messages.map(m => {
+            const isTestReply = data.selected?.test_mode === true && m.direction === "outbound" && !m.staff_membership_id;
+            const usage = isTestReply ? measuredUsage.safeParse(m.usage).data : undefined;
+            const sourceIndexes = isTestReply &&
+              data.selected?.agent_version === row?.version && Array.isArray(m.knowledge_indexes)
+              ? [...new Set(m.knowledge_indexes.filter(index => Number.isInteger(index) && index >= 0 && index < config.knowledge.length))]
+              : [];
+            return (
             <Fragment key={String(m.id)}>
             <p className={m.direction === "inbound" ? "customer-message" : "assistant-message"}>
               <strong>
@@ -107,20 +120,44 @@ async function Studio({ params, searchParams }: Props) {
               </strong>{" "}
               {String(m.body)}
             </p>
-            {data.selected?.test_mode === true && data.selected.agent_version === row?.version && Array.isArray(m.knowledge_indexes) && m.knowledge_indexes.length > 0 && (
+            {usage && (
+              <p className="version-model">
+                {modelCatalog[usage.model].label} · {usage.inputTokens} input tokens · {usage.outputTokens} output tokens
+              </p>
+            )}
+            {sourceIndexes.length > 0 && (
               <details className="test-knowledge">
-                <summary>Knowledge sent with this reply ({m.knowledge_indexes.length})</summary>
-                <dl>{m.knowledge_indexes.map((index: number) => {
+                <summary>Knowledge sent with this reply ({sourceIndexes.length})</summary>
+                <dl>{sourceIndexes.map((index) => {
                   const source = config.knowledge[index];
-                  return source && <Fragment key={index}><dt>{source.title}</dt><dd>{source.text}</dd></Fragment>;
+                  const shared = source.shared;
+                  const fact = shared && data.facts.find(item => item.key === shared.key);
+                  return <Fragment key={index}>
+                    <dt>{source.title}</dt>
+                    <dd>
+                      <p>{shared ? `Workspace source · revision ${shared.revision}` : `Assistant configuration · version ${row?.version}`}</p>
+                      {shared && fact && (
+                        <p>
+                          {fact.cutoff >= shared.revision
+                            ? "This revision has since been retired."
+                            : fact.revision > shared.revision ? `A newer revision (${fact.revision}) is available.` : "This is the current revision."}{" "}
+                          <Link href={`/workspaces/${businessId}/knowledge#source-${fact.key}`}>Review workspace source</Link>
+                        </p>
+                      )}
+                      {source.text}
+                    </dd>
+                  </Fragment>;
                 })}</dl>
               </details>
             )}
             </Fragment>
-          ))}
+            );
+          })}
           {query.providerError && (
             <p role="alert">
-              {query.providerError === "billing"
+              {query.providerError === "featureDisabled"
+                ? "Local inference is unavailable in this workspace. Select an available model or ask your workspace owner about access."
+                : query.providerError === "billing"
                 ? "OpenAI reports exhausted API credit or quota. Your message was saved. Check API project billing before retrying."
                 : query.providerError === "modelMissing"
                 ? `Ollama could not find ${config.model}. Check ollama list on the computer running AgentFlow. Select an installed model, save a draft and start a new test.`

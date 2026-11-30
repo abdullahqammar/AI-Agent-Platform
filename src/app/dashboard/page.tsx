@@ -2,11 +2,12 @@ import Link from "next/link";
 import { z } from "zod";
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
-import { Building2, MapPin, Globe2, LayoutDashboard, MessageSquare, Bot, Users } from "lucide-react";
+import { ArrowRight, MessageCircle, Building2, MapPin, Globe2, Bot } from "lucide-react";
 import { verifiedSession, workspaceStore, readWorkspace } from "@/lib/workspace";
 import { TenantAccessDenied } from "@/db";
 import { Brand } from "@/components/brand";
 import { Logout } from "@/components/logout";
+import { WorkspaceSidebar } from "@/components/workspace-sidebar";
 
 type DashboardProps = Pick<PageProps<"/dashboard">, "searchParams">;
 
@@ -26,13 +27,17 @@ async function Dashboard({ searchParams }: DashboardProps) {
   }
   const { business, role, locations, workforce } = workspace;
   const studio = `/workspaces/${business.id}/assistant`;
+  const whatsapp = `/workspaces/${business.id}/whatsapp`;
+  const owner = role === "Owner";
   return <main className="workspace">
-    <aside className="sidebar"><Brand /><Link className="workspace-switch" aria-label="Switch workspace" href="/workspaces"><Building2 size={20} /><div><strong>{business.name}</strong><span>{role}</span></div></Link>
-      <nav aria-label="Workspace"><a className="nav-active" href={`/dashboard?businessId=${business.id}`} aria-current="page"><LayoutDashboard size={18} />Overview</a><a href={`/workspaces/${business.id}/team`}><Users size={18} />Team</a>{workforce && <><a href={`/workspaces/${business.id}/assistant`}><Bot size={18} />AI assistants</a><a href={`/workspaces/${business.id}/knowledge`}>Business Connect</a><a href={`/workspaces/${business.id}/inbox`}><MessageSquare size={18} />Staff handoffs</a></>}</nav>
-      <div className="sidebar-account"><strong>{session.user.name}</strong><span>{session.user.email}</span><Logout /></div>
-    </aside>
+    <WorkspaceSidebar business={business} role={role} user={session.user} />
     <section className="workspace-main"><header><span>Workspace overview</span><span className="role-label">{role}</span></header>
       <div className="workspace-body"><div className="welcome"><p className="muted">Your business workspace</p><h1>{business.name}</h1><p>Welcome, {session.user.name}. Your workspace is ready.</p></div>
+        {owner && <section className="whatsapp-launch" aria-labelledby="whatsapp-launch">
+          <span className="channel-icon"><MessageCircle size={25} aria-hidden="true" /></span>
+          <div><h2 id="whatsapp-launch">{business.whatsappSetup ? "Continue WhatsApp setup" : "Set up WhatsApp"}</h2><p>{business.whatsappSetup ? "Account details saved. Connection verification is pending." : "Start with your Meta business account and phone number IDs."}</p></div>
+          <Link className="channel-button" href={whatsapp}>Open WhatsApp setup <ArrowRight size={17} aria-hidden="true" /></Link>
+        </section>}
         {workforce && <section className="workforce-directory" aria-labelledby="workforce-heading">
           <div className="workforce-header"><h2 id="workforce-heading">Your AI workforce</h2>
             <a className="workforce-create" href={studio}>Create assistant</a>

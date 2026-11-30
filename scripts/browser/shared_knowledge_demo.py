@@ -54,6 +54,11 @@ with sync_playwright() as pw:
             agents.append(owner.url)
         owner.goto(agents[0])
         test_answer(owner, "Open on Mondays.")
+        original_test = owner.url
+        first_evidence = owner.locator("details.test-knowledge")
+        first_evidence.locator("summary").click()
+        expect(first_evidence.get_by_text("Workspace source · revision 1")).to_be_visible()
+        expect(first_evidence.get_by_text("This is the current revision.", exact=False)).to_be_visible()
         owner.get_by_role("button", name="Publish and enable").click()
         expect(owner.get_by_text("Enabled · Published version 1")).to_be_visible()
 
@@ -69,6 +74,13 @@ with sync_playwright() as pw:
         stale.get_by_role("button", name="Save revision").click()
         expect(stale.get_by_role("status")).to_contain_text("This source changed")
         stale.close()
+        owner.goto(original_test)
+        historical_evidence = owner.locator("details.test-knowledge")
+        historical_evidence.locator("summary").click()
+        expect(historical_evidence.get_by_text("A newer revision (2) is available.", exact=False)).to_be_visible()
+        expect(historical_evidence.locator("dd")).to_contain_text("Open on Mondays.")
+        historical_evidence.get_by_role("link", name="Review workspace source").click()
+        expect(owner.get_by_role("region", name="Hours").get_by_text("Revision 2")).to_be_visible()
 
         owner.goto(agents[0])
         test_answer(owner, "Open on Mondays.", published=True)

@@ -2,12 +2,13 @@
 import { sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { assistantConfig } from "@/lib/assistant/config";
+import { featureAvailable } from "@/lib/feature-availability";
+import { assistantConfig, modelCatalog } from "@/lib/assistant/config";
 import { generateAnswer, LocalProviderError, ProviderCreditsExhausted } from "@/lib/assistant/provider";
 import { messages } from "@/db/schema";
 import type { CatalogueMatch } from "@/lib/assistant/catalogue";
 import { assignableFacts } from "../knowledge/library";
-import { asAssistantManager } from "./store";
+import { asAssistantManager, localInferencePreference } from "./store";
 
 export async function act(business: string, form: FormData) {
   const action = z
@@ -139,6 +140,11 @@ export async function act(business: string, form: FormData) {
     )
       throw Error("Version inactive");
     if (!config) throw Error("Configuration unavailable");
+    if (modelCatalog[config.model].provider === "ollama" &&
+      !featureAvailable("local-inference", business, undefined, await localInferencePreference(tx, business))) {
+      notice = "featureDisabled";
+      return;
+    }
     const message = z
       .string()
       .trim()
