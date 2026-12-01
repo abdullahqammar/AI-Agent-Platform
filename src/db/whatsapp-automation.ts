@@ -133,12 +133,14 @@ export async function prepareWhatsAppReply(
         !current || current.needs_human || current.closed_at ||
         current.automation_epoch !== source.automation_epoch) return;
     let preferenceChanged = false;
+    let preferenceExpiry: string | null = null;
     if (claim.preference) {
-      const [currentPreference] = await tx`
-        select 1 from whatsapp_customer_preferences
+      const [currentPreference] = await tx<{ expiry: string }[]>`
+        select expires_at::text as expiry from whatsapp_customer_preferences
         where business_id=${route.businessId} and customer_id=${source.customer_id} and channel_id=${source.channel_id}
           and agent_id=${agentId} and id=${claim.preference.id} and language=${claim.preference.language}
           and expires_at>clock_timestamp() for share`;
+      preferenceExpiry = currentPreference?.expiry ?? null;
       preferenceChanged = !currentPreference || !preferenceRetentionDays() ||
         preferredLanguages().get(claim.preference.language) !== claim.language;
     }
@@ -159,8 +161,8 @@ export async function prepareWhatsAppReply(
     const [outbound] = await tx`insert into messages(business_id,conversation_id,channel_id,direction,body,usage,access_generation)
       values(${route.businessId},${source.thread},${source.channel_id},'outbound',${reply.answer},${JSON.stringify(reply.usage)}::text::jsonb,${source.access_generation})
       returning id`;
-    await tx`insert into whatsapp_outbox(business_id,message_id,source_message_id)
-      values(${route.businessId},${outbound.id},${inboundId})`;
+    await tx`insert into whatsapp_outbox(business_id,message_id,source_message_id,preference_id,preference_expires_at)
+      values(${route.businessId},${outbound.id},${inboundId},${claim.preference?.id ?? null},${preferenceExpiry}::timestamptz)`;
     return { state: "queued" as const, messageId: String(outbound.id) };
   });
 }

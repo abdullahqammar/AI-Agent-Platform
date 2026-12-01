@@ -370,6 +370,8 @@ export const whatsappOutbox = pgTable("whatsapp_outbox", {
   messageId: uuid("message_id").primaryKey(),
   businessId: businessId(),
   sourceMessageId: uuid("source_message_id"),
+  preferenceId: uuid("preference_id"),
+  preferenceExpiresAt: instant("preference_expires_at"),
   createdAt: createdAt(),
   state: text("state", { enum: ["queued", "uncertain", "accepted", "blocked"] }).notNull().default("queued"),
 }, (t) => [
@@ -384,6 +386,8 @@ export const whatsappOutbox = pgTable("whatsapp_outbox", {
     columns: [t.businessId, t.sourceMessageId],
     foreignColumns: [messages.businessId, messages.id],
   }),
+  check("whatsapp_outbox_preference_snapshot", sql`(${t.preferenceId} is null and ${t.preferenceExpiresAt} is null)
+    or (${t.sourceMessageId} is not null and ${t.preferenceId} is not null and ${t.preferenceExpiresAt} is not null)`),
   check("whatsapp_outbox_state", sql`${t.state} in ('queued','uncertain','accepted','blocked')`),
   index().on(t.businessId, t.state, t.createdAt),
 ]).enableRLS();

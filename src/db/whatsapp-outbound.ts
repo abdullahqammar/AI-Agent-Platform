@@ -1,6 +1,7 @@
 import { lockWhatsAppService } from "./managed-whatsapp-service.ts";
 import type { createConnection } from "./connection.ts";
 import { whatsappAutomationEnabled } from "../lib/whatsapp/automation.ts";
+import { preferenceRetentionDays, preferredLanguages } from "../lib/whatsapp/preferences.ts";
 import type { WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
 import { sendWhatsAppText, type WhatsAppSendResult } from "../lib/whatsapp/send.ts";
 
@@ -19,7 +20,7 @@ export async function dispatchWhatsAppReply(
     const service = await lockWhatsAppService(tx, route.businessId);
     if (!service || service.suspended) return;
     const [row] = await tx`
-      select m.id, m.body, ch.credential_ref, ci.external_customer_id as recipient,
+      select m.id, m.body, ch.credential_ref, ci.external_customer_id as recipient, o.preference_id is not null as personalized,
         (c.closed_at is null and assistant.active and (
           (o.source_message_id is null and c.needs_human and staff.active and staff_role.name in ('Owner','Assistant manager') and assignment.id is not null)
           or (o.source_message_id is not null and m.staff_membership_id is null and ${whatsappAutomationEnabled(route)}
@@ -51,18 +52,40 @@ export async function dispatchWhatsAppReply(
     const ready = row.eligible && row.credential_ref && row.body;
     // Claim before I/O. A crash after the claim leaves an uncertain job, which is never auto-replayed.
     await tx`update whatsapp_outbox set state=${ready ? "uncertain" : "blocked"} where message_id=${messageId}`;
-    if (ready) return { epoch: service.epoch, body: String(row.body), credentialRef: String(row.credential_ref), recipient: String(row.recipient) };
+    if (ready) return {
+      epoch: service.epoch, body: String(row.body), credentialRef: String(row.credential_ref),
+      recipient: String(row.recipient), personalized: Boolean(row.personalized),
+    };
   });
   if (!job) return;
 
   let outcome: WhatsAppSendResult = { state: "blocked" };
   const token = await options.resolveCredential(job.credentialRef).catch(() => undefined);
-  const active = token && await client.begin(async tx => {
+  const unchanged = token && await options.resolveCredential(job.credentialRef).catch(() => undefined) === token;
+  const active = unchanged && await client.begin(async tx => {
     await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
     const service = await lockWhatsAppService(tx, route.businessId);
-    return service && !service.suspended && service.epoch === job.epoch;
+    if (!service || service.suspended || service.epoch !== job.epoch) return false;
+    if (!job.personalized) return true;
+    const [current] = await tx<{ thread: string; language: string | null }[]>`
+      select c.id as thread,(select p.language from whatsapp_customer_preferences p
+        where p.business_id=c.business_id and p.customer_id=c.customer_id and p.channel_id=c.channel_id
+          and p.agent_id=c.agent_id and p.id=o.preference_id and p.expires_at=o.preference_expires_at
+          and p.expires_at>clock_timestamp() for share) as language
+      from whatsapp_outbox o
+      join messages m on m.business_id=o.business_id and m.id=o.message_id
+      join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
+      where o.business_id=${route.businessId} and o.message_id=${messageId} and o.state='uncertain'
+      for update of c`;
+    if (!current) return false;
+    if (current.language && preferenceRetentionDays() && preferredLanguages().has(current.language)) return true;
+    const [changed] = await tx`update conversations set needs_human=true,automation_epoch=automation_epoch+1
+      where id=${current.thread} and closed_at is null and not needs_human returning id`;
+    if (changed) await tx`insert into audit_events(business_id,action,target_id)
+      values(${route.businessId},'whatsapp.automation.handoff',${current.thread})`;
+    return false;
   });
-  if (active && token && await options.resolveCredential(job.credentialRef).catch(() => undefined) === token) outcome = await sendWhatsAppText({
+  if (active && token) outcome = await sendWhatsAppText({
     phoneNumberId: route.phoneNumberId, recipient: job.recipient, body: job.body, messageId, token,
     graphVersion: options.graphVersion,
   }, options.send);
@@ -75,7 +98,7 @@ export async function dispatchWhatsAppReply(
       await tx`insert into message_delivery_events (business_id,message_id,status,occurred_at)
         values(${route.businessId},${messageId},'sent',now())`;
     }
-    await tx`update whatsapp_outbox set state=${outcome.state} where message_id=${messageId} and state='uncertain'`;
+    await tx`update whatsapp_outbox set state=${outcome.state},preference_id=null,preference_expires_at=null where message_id=${messageId} and state='uncertain'`;
   });
   return outcome.state;
 }

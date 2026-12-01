@@ -551,6 +551,43 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
             .where(eq(schema.whatsappOutbox.sourceMessageId, sourceId))).length, 0);
         });
 
+        const queuedPreferenceEvent = { ...event, id: "wamid.preference-queued", sender: "1234567801" };
+        await storeWhatsAppDelivery(client, [queuedPreferenceEvent], [route]);
+        const queuedWithPreference = await withTenant(request, permission, async ({ tx, membershipId }) => {
+          const [inbound] = await tx.select().from(schema.messages).where(eq(schema.messages.externalMessageId, queuedPreferenceEvent.id));
+          const [thread] = await tx.select().from(schema.conversations).where(eq(schema.conversations.id, inbound.conversationId));
+          const [preference] = await tx.insert(schema.whatsappCustomerPreferences).values({
+            businessId: a, customerId: thread.customerId, channelId: thread.channelId, agentId: ownAgent,
+            language: "ur", reviewedBy: membershipId, expiresAt: new Date(Date.now() + 60000),
+          }).returning();
+          return { inbound, preference };
+        });
+        const personalized = await prepareWhatsAppReply(client, route, queuedWithPreference.inbound.id, {
+          key: "synthetic",
+          send: (async () => Response.json({
+            choices: [{ message: { content: JSON.stringify({ answer: "Personalized fixture response.", handoff: false }) } }],
+            usage: { prompt_tokens: 20, completion_tokens: 5 },
+          })) as typeof fetch,
+        });
+        assert.ok(personalized?.state === "queued");
+        let dispatchCalls = 0;
+        const resultAfterRemoval = await dispatchWhatsAppReply(client, route, personalized.messageId, {
+          graphVersion: "v23.0",
+          resolveCredential: async () => {
+            await withTenant(request, permission, ({ tx }) => tx.delete(schema.whatsappCustomerPreferences)
+              .where(eq(schema.whatsappCustomerPreferences.id, queuedWithPreference.preference.id)));
+            return "synthetic-token";
+          },
+          send: async () => { dispatchCalls++; throw new Error("Unexpected provider contact"); },
+        });
+        assert.equal(resultAfterRemoval, "blocked");
+        assert.equal(dispatchCalls, 0);
+        await withTenant(request, permission, async ({ tx }) => {
+          const [thread] = await tx.select().from(schema.conversations)
+            .where(eq(schema.conversations.id, queuedWithPreference.inbound.conversationId));
+          assert.equal(thread.needsHuman, true);
+        });
+
         const invalidPolicy = { ...event, id: "wamid.invalid-managed-policy", sender: "1234567897" };
         await storeWhatsAppDelivery(client, [invalidPolicy], [route]);
         const [invalidSource] = await withTenant(request, permission, ({ tx }) =>
