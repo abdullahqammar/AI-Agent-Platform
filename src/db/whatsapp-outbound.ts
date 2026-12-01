@@ -16,6 +16,9 @@ async function readCandidate(tx: TransactionSql, route: WhatsAppRoute, messageId
           (o.source_message_id is null and c.needs_human and staff.active and staff_role.name in ('Owner','Assistant manager') and assignment.id is not null)
           or (o.source_message_id is not null and m.staff_membership_id is null and ${whatsappAutomationEnabled(route)}
             and not c.needs_human and assistant.published_version=c.agent_version and m.access_generation=assistant.access_generation
+            and o.source_message_id=(select latest.id from messages latest
+              where latest.business_id=m.business_id and latest.conversation_id=c.id and latest.direction='inbound'
+              order by latest.occurred_at desc,latest.id desc limit 1)
             and not exists (select 1 from conversation_assignments a where a.business_id=c.business_id
               and a.conversation_id=c.id and a.ended_at is null)))
           and exists (select 1 from messages recent where recent.business_id=m.business_id

@@ -600,6 +600,41 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           assert.equal(thread.needsHuman, true);
         });
 
+        for (const [index, interruption] of ["takeover", "new-message"].entries()) {
+          const incoming = { ...event, id: `wamid.dispatch-${interruption}`, sender: `123456781${index}` };
+          await storeWhatsAppDelivery(client, [incoming], [route]);
+          const [source] = await withTenant(request, permission, ({ tx }) =>
+            tx.select().from(schema.messages).where(eq(schema.messages.externalMessageId, incoming.id)));
+          const prepared = await prepareWhatsAppReply(client, route, source.id, {
+            key: "synthetic",
+            send: (async () => Response.json({
+              choices: [{ message: { content: JSON.stringify({ answer: "Prepared fixture answer.", handoff: false }) } }],
+              usage: { prompt_tokens: 20, completion_tokens: 5 },
+            })) as typeof fetch,
+          });
+          assert.ok(prepared?.state === "queued");
+          let checked = false;
+          let sends = 0;
+          const outcome = await dispatchWhatsAppReply(client, route, prepared.messageId, {
+            graphVersion: "v23.0",
+            resolveCredential: async () => {
+              if (checked) return "synthetic-token";
+              checked = true;
+              if (interruption === "takeover") {
+                await withTenant(request, permission, ({ tx }) => tx.update(schema.conversations)
+                  .set({ needsHuman: true, automationEpoch: 1 }).where(eq(schema.conversations.id, source.conversationId)));
+              } else {
+                await storeWhatsAppDelivery(client, [{ ...incoming, id: "wamid.dispatch-newer",
+                  occurredAt: new Date(incoming.occurredAt.getTime() + 1) }], [route]);
+              }
+              return "synthetic-token";
+            },
+            send: async () => { sends++; throw new Error("Unexpected provider contact"); },
+          });
+          assert.equal(outcome, "blocked");
+          assert.equal(sends, 0);
+        }
+
         const invalidPolicy = { ...event, id: "wamid.invalid-managed-policy", sender: "1234567897" };
         await storeWhatsAppDelivery(client, [invalidPolicy], [route]);
         const [invalidSource] = await withTenant(request, permission, ({ tx }) =>
