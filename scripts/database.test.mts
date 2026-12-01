@@ -188,6 +188,31 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         const rows = await tx`select provider_message_id from whatsapp_inbound_events`;
         assert.deepEqual(rows.map(row => row.provider_message_id), ["wamid.b1"]);
       });
+      const locked = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const lock = client.begin(async tx => {
+        await tx`select set_config('agentflow.business_id', ${b}, true)`;
+        await tx`select id from channel_connections where business_id=${b} and external_account_id=${secondRoute.phoneNumberId} for update`;
+        locked.resolve();
+        await release.promise;
+      });
+      const delayedBatch = { events: [{ ...event, id: "wamid.lock-a" },
+        { ...event, ...secondRoute, id: "wamid.lock-b" }], receipts: [] };
+      try {
+        await Promise.race([locked.promise, lock]);
+        await assert.rejects(Promise.race([
+          storeWhatsAppWebhook(client, delayedBatch, [route, secondRoute]),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Webhook lock wait exceeded test limit")), 8000).unref()),
+        ]), postgresError("55P03"));
+      } finally {
+        release.resolve();
+        await lock;
+      }
+      const findDelayedInbound = () => withTenant(request, permission, ({ tx }) =>
+        tx.select().from(schema.whatsappInboundEvents).where(eq(schema.whatsappInboundEvents.providerMessageId, "wamid.lock-a")));
+      assert.equal((await findDelayedInbound()).length, 0);
+      await storeWhatsAppWebhook(client, delayedBatch, [route, secondRoute]);
+      assert.equal((await findDelayedInbound()).length, 1);
     });
 
     await t.test("routed WhatsApp text creates one staff thread per sender across retries", async () => {
