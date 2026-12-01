@@ -922,6 +922,23 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
             });
           }
         });
+        const credentialLocked = Promise.withResolvers<void>();
+        const releaseCredential = Promise.withResolvers<void>();
+        const credentialLock = client.begin(async tx => {
+          await tx`lock table public.whatsapp_channel_credentials in access exclusive mode`;
+          credentialLocked.resolve();
+          await releaseCredential.promise;
+        });
+        try {
+          await Promise.race([credentialLocked.promise, credentialLock]);
+          await assert.rejects(Promise.race([
+            resolveWhatsAppCredential(client, ref),
+            new Promise(resolve => setTimeout(resolve, 8000).unref()),
+          ]), { code: "55P03" });
+        } finally {
+          releaseCredential.resolve();
+          await credentialLock;
+        }
         assert.equal(await resolveWhatsAppCredential(client, ref), "synthetic-workspace-credential");
         assert.equal(await resolveWhatsAppCredential(client, secondRef), undefined);
         assert.equal(await resolveWhatsAppCredential(client, whatsappCredentialRef(b, first)), undefined);

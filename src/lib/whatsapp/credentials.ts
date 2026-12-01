@@ -9,8 +9,9 @@ export async function resolveWhatsAppCredential(client: ReturnType<typeof create
   const [prefix, type, businessId, channelId, extra] = ref.split("/");
   if (prefix !== "agentflow" || type !== "channels" || extra !== undefined ||
       !z.uuid().safeParse(businessId).success || !z.uuid().safeParse(channelId).success) return;
-  return client.begin(async tx => {
-    await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
+  return client.begin("read only", async tx => {
+    await tx`select set_config('agentflow.business_id', ${businessId}, true),
+      set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
     const [row] = await tx<{ stored: boolean; encrypted_key: string | null; key_version: string | null }[]>`
       select secret.channel_id is not null as stored,secret.encrypted_key,secret.key_version
       from channel_connections ch left join whatsapp_channel_credentials secret
