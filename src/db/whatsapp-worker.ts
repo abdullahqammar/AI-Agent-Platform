@@ -1,7 +1,7 @@
 import type { createConnection } from "./connection.ts";
 import { prepareWhatsAppReply } from "./whatsapp-automation.ts";
 import { dispatchWhatsAppReply } from "./whatsapp-outbound.ts";
-import { whatsappModelRate } from "../lib/whatsapp/pricing.ts";
+import { whatsappDailyBudget, whatsappModelRate, whatsappReservationMicros } from "../lib/whatsapp/pricing.ts";
 import { whatsappAssistantConfig, whatsappAutomationEnabled } from "../lib/whatsapp/automation.ts";
 import { resolveWhatsAppCredential } from "../lib/whatsapp/credentials.ts";
 import type { WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
@@ -102,7 +102,7 @@ export async function checkWhatsAppWorkerRoutes(
   options: { checkCredentials?: boolean; checkGeneration?: boolean } = {},
 ) {
   const matched = await client.begin("read only", async tx => {
-    const matches: { ref: string | null; generation: boolean; settings: unknown; managed: boolean }[] = [];
+    const matches: { businessId: string; ref: string | null; generation: boolean; settings: unknown; managed: boolean }[] = [];
     for (const route of routes) {
       if (!route.agentId) continue;
       await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
@@ -117,7 +117,7 @@ export async function checkWhatsAppWorkerRoutes(
         where ch.business_id=${route.businessId} and ch.provider='whatsapp'
           and ch.external_account_id=${route.phoneNumberId} and a.id=${route.agentId} and a.active
         limit 1`;
-      if (match) matches.push({ ...match, generation });
+      if (match) matches.push({ ...match, businessId: route.businessId, generation });
     }
     return matches;
   });
@@ -131,11 +131,28 @@ export async function checkWhatsAppWorkerRoutes(
   }
   let invalidAssistantConfigurations = 0;
   let missingModelRates = 0;
+  let budgetsBelowReservation = 0;
   for (const match of matched) {
     if (!match.generation) continue;
     const config = whatsappAssistantConfig(match.settings, match.managed);
-    if (!config) invalidAssistantConfigurations++;
-    else if (!whatsappModelRate(config.model)) missingModelRates++;
+    if (!config) {
+      invalidAssistantConfigurations++;
+      continue;
+    }
+    const price = whatsappModelRate(config.model);
+    if (!price) {
+      missingModelRates++;
+      continue;
+    }
+    const budget = whatsappDailyBudget(match.businessId);
+    if (budget !== undefined && budget < whatsappReservationMicros(price)) budgetsBelowReservation++;
   }
-  return { ready: matched.length, unmatched: routes.length - matched.length, credentialsUnavailable, invalidAssistantConfigurations, missingModelRates };
+  return {
+    ready: matched.length,
+    unmatched: routes.length - matched.length,
+    credentialsUnavailable,
+    invalidAssistantConfigurations,
+    missingModelRates,
+    budgetsBelowReservation,
+  };
 }

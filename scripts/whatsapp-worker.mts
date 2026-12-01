@@ -32,7 +32,7 @@ if (process.argv.length !== 3 || (mode !== "--run" && mode !== "--check") || !ro
         : await readPlatformOpenAIKey(client) ? "available" : "unavailable";
       const missingDailyBudgets = [...generationWorkspaces].filter(id => whatsappDailyBudget(id) === undefined).length;
       console.log("WhatsApp worker route check.", { ...result, aiCredential, missingDailyBudgets });
-      if (result.unmatched || result.credentialsUnavailable || result.invalidAssistantConfigurations || result.missingModelRates || aiCredential === "unavailable" || missingDailyBudgets) {
+      if (result.unmatched || result.credentialsUnavailable || result.invalidAssistantConfigurations || result.missingModelRates || result.budgetsBelowReservation || aiCredential === "unavailable" || missingDailyBudgets) {
         process.exitCode = 1;
       }
     } finally {

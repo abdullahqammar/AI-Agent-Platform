@@ -297,12 +297,17 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         });
         assert.deepEqual(await checkWhatsAppWorkerRoutes(client, [
           route, { ...route, businessId: b }, { ...route, phoneNumberId: "99999" },
-        ]), { ready: 1, unmatched: 2, credentialsUnavailable: 0, invalidAssistantConfigurations: 0, missingModelRates: 0 });
+        ]), { ready: 1, unmatched: 2, credentialsUnavailable: 0, invalidAssistantConfigurations: 0, missingModelRates: 0, budgetsBelowReservation: 0 });
         assert.equal((await checkWhatsAppWorkerRoutes(client, [route], { checkCredentials: true })).credentialsUnavailable, 1);
         assert.equal((await checkWhatsAppWorkerRoutes(client, [route], { checkGeneration: true })).missingModelRates, 0);
         process.env.AGENTFLOW_WHATSAPP_AI_PRICES = "{}";
         assert.equal((await checkWhatsAppWorkerRoutes(client, [route], { checkGeneration: true })).missingModelRates, 1);
         process.env.AGENTFLOW_WHATSAPP_AI_PRICES = controls.AGENTFLOW_WHATSAPP_AI_PRICES;
+        process.env.AGENTFLOW_WHATSAPP_AI_DAILY_BUDGETS = JSON.stringify({ [a]: 17 });
+        assert.equal((await checkWhatsAppWorkerRoutes(client, [route], { checkGeneration: true })).budgetsBelowReservation, 1);
+        process.env.AGENTFLOW_WHATSAPP_AI_DAILY_BUDGETS = JSON.stringify({ [a]: 18 });
+        assert.equal((await checkWhatsAppWorkerRoutes(client, [route], { checkGeneration: true })).budgetsBelowReservation, 0);
+        process.env.AGENTFLOW_WHATSAPP_AI_DAILY_BUDGETS = controls.AGENTFLOW_WHATSAPP_AI_DAILY_BUDGETS;
         const savedSettings = await withTenant(request, permission, async ({ tx }) => {
           const [saved] = await tx.select().from(schema.agentConfigurations)
             .where(eq(schema.agentConfigurations.agentId, ownAgent));

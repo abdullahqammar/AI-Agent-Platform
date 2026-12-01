@@ -1,9 +1,9 @@
 import { lockWhatsAppService } from "./managed-whatsapp-service.ts";
 import type { createConnection } from "./connection.ts";
 import { preferenceRetentionDays, preferredLanguages } from "../lib/whatsapp/preferences.ts";
-import { generateAnswer, maxAssistantOutputTokens } from "../lib/assistant/provider.ts";
+import { generateAnswer } from "../lib/assistant/provider.ts";
 import { whatsappAssistantConfig, whatsappAutomationEnabled, whatsappAutomationLimit } from "../lib/whatsapp/automation.ts";
-import { costMicros, whatsappPriceConfiguration } from "../lib/whatsapp/pricing.ts";
+import { costMicros, whatsappPriceConfiguration, whatsappReservationMicros } from "../lib/whatsapp/pricing.ts";
 import type { WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
 
 export async function prepareWhatsAppReply(
@@ -83,7 +83,7 @@ export async function prepareWhatsAppReply(
     if (usage.turns >= whatsappAutomationLimit()) return handoff();
     const pricing = whatsappPriceConfiguration(route.businessId, config.model);
     if (!pricing) return handoff();
-    const reserve = costMicros({ input: pricing.price.inputCeiling, output: maxAssistantOutputTokens }, pricing.price);
+    const reserve = whatsappReservationMicros(pricing.price);
     const [budget] = await tx`select coalesce(sum(coalesce(estimated_cost_micros,reserved_cost_micros,0)),0)::text as consumed,
       coalesce(bool_or(estimated_cost_micros > reserved_cost_micros),false) as exceeded
       from whatsapp_ai_attempts where business_id=${route.businessId}

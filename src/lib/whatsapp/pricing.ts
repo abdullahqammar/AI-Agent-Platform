@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { maxAssistantOutputTokens } from "../assistant/provider.ts";
 
 const schedule = z.object({
   version: z.string().regex(/^[a-zA-Z0-9._-]{1,64}$/),
@@ -36,4 +37,8 @@ export function whatsappPriceConfiguration(businessId: string, model: string) {
 export function costMicros(tokens: { input: number; output: number }, price: { inputRate: number; outputRate: number }): number {
   const cost = BigInt(tokens.input) * BigInt(price.inputRate) + BigInt(tokens.output) * BigInt(price.outputRate);
   return Number((cost + BigInt(999999)) / BigInt(1000000));
+}
+
+export function whatsappReservationMicros(price: z.infer<typeof schedule>): number {
+  return costMicros({ input: price.inputCeiling, output: maxAssistantOutputTokens }, price);
 }
