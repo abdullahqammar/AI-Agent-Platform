@@ -802,12 +802,15 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal(parseWhatsAppCostCursor("invalid"), null);
         assert.equal((await readUncertainWhatsAppAttempts(client, actor, b))?.attempts.length, 0);
         const [baseline] = (await readWhatsAppOperations(client, actor, [a]))!;
+        const uncertainCreatedAt = new Date("2020-01-01T00:00:00Z");
+        const uncertainMessage = randomUUID();
         await withTenant(request, permission, async ({ tx, membershipId }) => {
           const [thread] = await tx.select().from(schema.conversations).where(eq(schema.conversations.channelId, bound.id));
-          for (const id of jobs) {
+          for (const id of [...jobs, uncertainMessage]) {
             await tx.insert(schema.messages).values({ id, businessId: a, channelId: bound.id, conversationId: thread.id,
               direction: "outbound", body: "Pause test", staffMembershipId: membershipId });
-            await tx.insert(schema.whatsappOutbox).values({ businessId: a, messageId: id });
+            await tx.insert(schema.whatsappOutbox).values({ businessId: a, messageId: id,
+              ...(id === uncertainMessage ? { state: "uncertain", createdAt: uncertainCreatedAt } : {}) });
           }
         });
         assert.equal(await setManagedWhatsAppSuspension(client, subject, a, true), "denied");
@@ -819,7 +822,11 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal(own.queued, baseline.queued + 2);
         assert.ok(Number.isFinite(own.oldest_queued_ms));
         assert.equal(other.queued, 0);
+        assert.equal(own.uncertain_delivery, baseline.uncertain_delivery + 1);
+        assert.equal(own.oldest_uncertain_created_ms, Math.min(
+          baseline.oldest_uncertain_created_ms ?? Infinity, uncertainCreatedAt.getTime()));
         assert.equal(other.uncertain_delivery, 0);
+        assert.equal(other.oldest_uncertain_created_ms, null);
         assert.equal(own.recent_failed_deliveries, 1);
         assert.equal(other.recent_failed_deliveries, 0);
         let calls = 0;

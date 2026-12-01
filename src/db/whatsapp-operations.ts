@@ -7,6 +7,7 @@ type Operations = {
   queued: number;
   oldest_queued_ms: number | null;
   uncertain_delivery: number;
+  oldest_uncertain_created_ms: number | null;
   recent_blocked_replies: number;
   recent_failed_deliveries: number;
   running: number;
@@ -32,7 +33,8 @@ export function readWhatsAppOperations(
         cross join lateral (
           select count(*) filter (where state='queued')::int as queued,
             (extract(epoch from min(created_at) filter (where state='queued')) * 1000)::float8 as oldest_queued_ms,
-            count(*) filter (where state='uncertain')::int as uncertain_delivery
+            count(*) filter (where state='uncertain')::int as uncertain_delivery,
+            (extract(epoch from min(created_at) filter (where state='uncertain')) * 1000)::float8 as oldest_uncertain_created_ms
           from whatsapp_outbox where business_id=b.id and state in ('queued','uncertain')
         ) outbound
         cross join lateral (

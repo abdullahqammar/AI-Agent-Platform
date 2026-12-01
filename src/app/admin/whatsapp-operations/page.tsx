@@ -33,6 +33,9 @@ async function Operations() {
           <dt>Oldest queued reply</dt><dd>{utc.format(row.oldest_queued_ms)} UTC</dd>
         </>}
         <dt>Uncertain deliveries</dt><dd>{row.uncertain_delivery}</dd>
+        {row.oldest_uncertain_created_ms !== null && <>
+          <dt>Oldest reply with uncertain delivery was queued</dt><dd>{utc.format(row.oldest_uncertain_created_ms)} UTC</dd>
+        </>}
         <dt>Blocked replies queued in the past 24 hours</dt><dd>{row.recent_blocked_replies}</dd>
         <dt>Replies with a delivery failure in the past 24 hours</dt><dd>{row.recent_failed_deliveries}</dd>
         <dt>Active AI generation leases</dt><dd>{row.running}</dd>
