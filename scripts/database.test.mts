@@ -1,3 +1,4 @@
+import { readPlatformOpenAIKey } from "../src/db/platform-ai-credentials.ts";
 import { readManagedWhatsAppAudit } from "../src/db/managed-whatsapp-audit.ts";
 import { parseWhatsAppCostCursor, readUncertainWhatsAppAttempts, readUncertainWhatsAppCosts } from "../src/db/whatsapp-cost-reconciliation.ts";
 import { readWhatsAppOperations } from "../src/db/whatsapp-operations.ts";
@@ -922,6 +923,24 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
             });
           }
         });
+        const platformLocked = Promise.withResolvers<void>();
+        const releasePlatform = Promise.withResolvers<void>();
+        const platformLock = client.begin(async tx => {
+          await tx`lock table public.platform_ai_credentials in access exclusive mode`;
+          platformLocked.resolve();
+          await releasePlatform.promise;
+        });
+        try {
+          await Promise.race([platformLocked.promise, platformLock]);
+          await assert.rejects(Promise.race([
+            readPlatformOpenAIKey(client),
+            new Promise(resolve => setTimeout(resolve, 8000).unref()),
+          ]), { code: "55P03" });
+        } finally {
+          releasePlatform.resolve();
+          await platformLock;
+        }
+        await readPlatformOpenAIKey(client);
         const credentialLocked = Promise.withResolvers<void>();
         const releaseCredential = Promise.withResolvers<void>();
         const credentialLock = client.begin(async tx => {

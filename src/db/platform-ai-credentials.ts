@@ -2,8 +2,11 @@ import type { createConnection } from "./connection.ts";
 import { platformOpenAIKey, sealPlatformOpenAIKey } from "../lib/assistant/credential-vault.ts";
 
 export async function readPlatformOpenAIKey(client: ReturnType<typeof createConnection>) {
-  const [credential] = await client<{ encrypted_key: string | null; key_version: string | null }[]>`
-    select encrypted_key,key_version from platform_ai_credentials where provider='openai'`;
+  const [credential] = await client.begin("read only", async tx => {
+    await tx`select set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
+    return tx<{ encrypted_key: string | null; key_version: string | null }[]>`
+      select encrypted_key,key_version from platform_ai_credentials where provider='openai'`;
+  });
   return platformOpenAIKey(credential, process.env.AGENTFLOW_OPENAI_KEY);
 }
 
