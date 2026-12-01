@@ -841,10 +841,25 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         });
         assert.equal(await setManagedWhatsAppSuspension(client, subject, a, true), "denied");
         assert.equal(await setManagedWhatsAppSuspension(client, actor, b, true), "unavailable");
+        const outboxLocked = Promise.withResolvers<void>();
+        const releaseOutbox = Promise.withResolvers<void>();
+        const outboxLock = client.begin(async tx => {
+          await tx`lock table public.whatsapp_outbox in access exclusive mode`;
+          outboxLocked.resolve();
+          await releaseOutbox.promise;
+        });
+        try {
+          await Promise.race([outboxLocked.promise, outboxLock]);
+          assert.equal(await setManagedWhatsAppSuspension(client, actor, a, true), "busy");
+        } finally {
+          releaseOutbox.resolve();
+          await outboxLock;
+        }
         const operations = (await readWhatsAppOperations(client, actor, [a, a, b]))!;
         assert.equal(operations.length, 2);
         const own = operations.find(row => row.workspace_id === a)!;
         const other = operations.find(row => row.workspace_id === b)!;
+        assert.equal(own.whatsapp_suspended, false);
         assert.equal(own.queued, baseline.queued + 2);
         assert.ok(Number.isFinite(own.oldest_queued_ms));
         assert.equal(other.queued, 0);

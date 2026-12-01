@@ -15,6 +15,7 @@ export async function setManagedWhatsAppSuspension(
   suspended: boolean,
 ) {
   return client.begin(async tx => {
+    await tx`select set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
     const [admin] = await tx`select 1 from platform_admins where user_id=${actor} for share`;
     if (!admin) return "denied";
     const [managed] = await tx`select 1 from managed_workspace_provisions where business_id=${businessId}`;
@@ -33,5 +34,9 @@ export async function setManagedWhatsAppSuspension(
     await tx`insert into audit_events(business_id,action,target_id)
       values(${businessId},${suspended ? "whatsapp.service.suspended" : "whatsapp.service.resumed"},${businessId})`;
     return suspended ? "suspended" : "resumed";
+  }).catch((error: unknown) => {
+    if (error instanceof Error && "code" in error &&
+        (error.code === "55P03" || error.code === "57014")) return "busy" as const;
+    throw error;
   });
 }

@@ -105,6 +105,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
     {result === "used" && <p role="status">This setup code has already been used.</p>}
     {result === "invalid" && <p role="alert">Check the workspace details, the customer’s email, and whether their code is still valid.</p>}
     {result === "suspended" && <p role="status">WhatsApp service paused. Queued replies were blocked.</p>}
+    {result === "busy" && <p role="alert">The service change timed out. Check the current state and try again.</p>}
     {result === "resumed" && <p role="status">WhatsApp service resumed. Previously blocked replies stay blocked.</p>}
     {result === "registered" && <p role="status">WhatsApp channel registered. Live verification is still pending.</p>}
     {result === "already-registered" && <p role="status">This WhatsApp channel is already registered.</p>}
