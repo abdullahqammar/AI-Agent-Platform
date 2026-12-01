@@ -6,7 +6,13 @@ import { z } from "zod";
 import { preferenceRetentionDays, preferredLanguages } from "@/lib/whatsapp/preferences";
 import { asAssistantManager } from "../assistant/store";
 
-export async function reviewWhatsAppPreference(businessId: string, agentId: string, threadId: string, form: FormData) {
+export async function reviewWhatsAppPreference(
+  businessId: string,
+  agentId: string,
+  threadId: string,
+  expected: { id: string; expires_at: string; language: string } | null,
+  form: FormData,
+) {
   z.uuid().parse(agentId);
   z.uuid().parse(threadId);
   const action = z.enum(["save", "remove"]).parse(form.get("action"));
@@ -21,16 +27,25 @@ export async function reviewWhatsAppPreference(businessId: string, agentId: stri
         and ch.provider='whatsapp' and not c.test_mode`);
     if (!scope) return "missing";
     if (language !== null && (!duration || !preferredLanguages().has(language))) return "disabled";
-    const rows = language ? await tx.execute(sql`
-      insert into whatsapp_customer_preferences(business_id,customer_id,channel_id,agent_id,language,reviewed_by,expires_at)
-      values(${businessId},${scope.customer_id},${scope.channel_id},${agentId},${language},${membershipId},now()+${duration ?? 0} * interval '1 day')
-      on conflict(business_id,customer_id,channel_id,agent_id) do update
-        set language=excluded.language,reviewed_by=excluded.reviewed_by,expires_at=excluded.expires_at
-      returning id`) : await tx.execute(sql`
-      delete from whatsapp_customer_preferences where business_id=${businessId}
-        and customer_id=${scope.customer_id} and channel_id=${scope.channel_id} and agent_id=${agentId}
-      returning id`);
-    if (rows.length) await tx.execute(sql`insert into audit_events(business_id,membership_id,action,target_id)
+    const match = sql`business_id=${businessId} and customer_id=${scope.customer_id}
+      and channel_id=${scope.channel_id} and agent_id=${agentId}
+      and id=${expected?.id ?? null} and expires_at=${expected?.expires_at ?? null}::timestamptz
+      and language=${expected?.language ?? null}`;
+    let rows;
+    if (language === null) {
+      rows = await tx.execute(sql`delete from whatsapp_customer_preferences where ${match} returning id`);
+    } else if (expected) {
+      rows = await tx.execute(sql`update whatsapp_customer_preferences
+        set language=${language},reviewed_by=${membershipId},expires_at=clock_timestamp()+${duration} * interval '1 day'
+        where ${match} returning id`);
+    } else {
+      rows = await tx.execute(sql`insert into whatsapp_customer_preferences
+        (business_id,customer_id,channel_id,agent_id,language,reviewed_by,expires_at)
+        values(${businessId},${scope.customer_id},${scope.channel_id},${agentId},${language},${membershipId},clock_timestamp()+${duration} * interval '1 day')
+        on conflict(business_id,customer_id,channel_id,agent_id) do nothing returning id`);
+    }
+    if (rows.length === 0) return "stale";
+    await tx.execute(sql`insert into audit_events(business_id,membership_id,action,target_id)
       values(${businessId},${membershipId},${"whatsapp.preference." + action},${threadId})`);
     return action;
   });

@@ -61,9 +61,9 @@ async function Studio({ params, searchParams }: Props) {
       : [];
     const [assignment] = selected?.needs_human ? await tx.execute(sql`select id from conversation_assignments
       where business_id=${businessId} and conversation_id=${thread} and membership_id=${membershipId} and ended_at is null`) : [];
-    const [preference] = selected?.provider === "whatsapp" ? await tx.execute<{ language: string; expired: boolean; expires_at: string }>(sql`
-      select p.language,p.expires_at<=now() as expired,
-        to_char(p.expires_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') as expires_at
+    const [preference] = selected?.provider === "whatsapp" ? await tx.execute<{ id: string; language: string; expired: boolean; expires_at: string }>(sql`
+      select p.id,p.language,p.expires_at<=now() as expired,
+        to_char(p.expires_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as expires_at
       from whatsapp_customer_preferences p
       join conversations c on c.business_id=p.business_id and c.customer_id=p.customer_id
         and c.channel_id=p.channel_id and c.agent_id=p.agent_id
@@ -92,7 +92,8 @@ async function Studio({ params, searchParams }: Props) {
   const languages = preferredLanguages();
   const savedPreference = data.preference;
   const savedLanguageLabel = savedPreference && languages.get(savedPreference.language);
-  const preferenceAction = agent && thread ? reviewWhatsAppPreference.bind(null, businessId, agent, thread) : undefined;
+  const preferenceAction = agent && thread ? reviewWhatsAppPreference.bind(null, businessId, agent, thread,
+    savedPreference ? { id: savedPreference.id, expires_at: savedPreference.expires_at, language: savedPreference.language } : null) : undefined;
   const fields = (
     <>
       {agent && <input type="hidden" name="agent" value={agent} />}
@@ -130,12 +131,13 @@ async function Studio({ params, searchParams }: Props) {
             <p>{retention ? `Save the customer’s confirmed reply language for this assistant for ${retention} days.` : "Saving preferences requires a configured retention policy."}</p>
             {query.preference === "save" && <p role="status">Preference saved.</p>}
             {query.preference === "remove" && <p role="status">Preference removed.</p>}
+            {query.preference === "stale" && <p role="alert">This preference changed after you opened it. Review the current preference before submitting again.</p>}
             {query.preference === "disabled" && <p role="alert">Saving this language is unavailable under the current preference policy.</p>}
             {savedPreference && <>
               <p>Saved language · {savedLanguageLabel ?? savedPreference.language}</p>
               <p>{savedPreference.expired ? "Expired" : "Expires"}{" "}
                 <time dateTime={savedPreference.expires_at}>
-                  {savedPreference.expires_at.replace("T", " ").replace("Z", " UTC")}
+                  {savedPreference.expires_at.slice(0, 19).replace("T", " ") + " UTC"}
                 </time>
               </p>
               {!savedPreference.expired && (!savedLanguageLabel || !retention) &&
