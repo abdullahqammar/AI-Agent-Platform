@@ -56,7 +56,8 @@ export async function dispatchWhatsAppReply(
   },
 ) {
   const job = await client.begin(async tx => {
-    await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
+    await tx`select set_config('agentflow.business_id', ${route.businessId}, true),
+      set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
     const service = await lockWhatsAppService(tx, route.businessId);
     if (!service || service.suspended) return;
     const row = await readCandidate(tx, route, messageId, "queued");
@@ -76,7 +77,8 @@ export async function dispatchWhatsAppReply(
   const token = await options.resolveCredential(job.credentialRef).catch(() => undefined);
   const unchanged = token && await options.resolveCredential(job.credentialRef).catch(() => undefined) === token;
   const active = unchanged && await client.begin(async tx => {
-    await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
+    await tx`select set_config('agentflow.business_id', ${route.businessId}, true),
+      set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
     const service = await lockWhatsAppService(tx, route.businessId);
     if (!service || service.suspended || service.epoch !== job.epoch) return false;
     const candidate = await readCandidate(tx, route, messageId, "uncertain");
@@ -106,7 +108,8 @@ export async function dispatchWhatsAppReply(
     graphVersion: options.graphVersion,
   }, options.send);
   await client.begin(async tx => {
-    await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
+    await tx`select set_config('agentflow.business_id', ${route.businessId}, true),
+      set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
     const [pending] = await tx`select state from whatsapp_outbox where message_id=${messageId} for update`;
     if (pending?.state !== "uncertain") return;
     if (outcome.state === "accepted") {

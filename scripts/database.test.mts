@@ -275,6 +275,25 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           return Response.json({ messages: [{ id: "wamid.synthetic-outbound" }] });
         }) as typeof fetch };
       assert.equal(await dispatchWhatsAppReply(client, { ...route, businessId: b }, ids[0], options), undefined);
+      const locked = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const lock = client.begin(async tx => {
+        await tx`select set_config('agentflow.business_id', ${a}, true)`;
+        await tx`select message_id from whatsapp_outbox where message_id=${ids[0]} for update`;
+        locked.resolve();
+        await release.promise;
+      });
+      try {
+        await Promise.race([locked.promise, lock]);
+        await assert.rejects(Promise.race([
+          dispatchWhatsAppReply(client, route, ids[0], options),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Outbox claim exceeded test limit")), 8000).unref()),
+        ]), { code: "55P03" });
+        assert.equal(calls, 0);
+      } finally {
+        release.resolve();
+        await lock;
+      }
       await Promise.all([dispatchWhatsAppReply(client, route, ids[0], options), dispatchWhatsAppReply(client, route, ids[0], options)]);
       assert.equal(await dispatchWhatsAppReply(client, route, ids[1], options), "uncertain");
       assert.equal(await dispatchWhatsAppReply(client, route, ids[1], options), undefined);
