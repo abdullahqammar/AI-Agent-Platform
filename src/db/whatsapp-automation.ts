@@ -1,10 +1,8 @@
 import { lockWhatsAppService } from "./managed-whatsapp-service.ts";
 import type { createConnection } from "./connection.ts";
-import { assistantConfig, modelCatalog } from "../lib/assistant/config.ts";
 import { preferenceRetentionDays, preferredLanguages } from "../lib/whatsapp/preferences.ts";
-import { configuredManagedModel, enforceManagedModel } from "../lib/assistant/managed-model.ts";
 import { generateAnswer, maxAssistantOutputTokens } from "../lib/assistant/provider.ts";
-import { whatsappAutomationEnabled, whatsappAutomationLimit } from "../lib/whatsapp/automation.ts";
+import { whatsappAssistantConfig, whatsappAutomationEnabled, whatsappAutomationLimit } from "../lib/whatsapp/automation.ts";
 import { costMicros, whatsappPriceConfiguration } from "../lib/whatsapp/pricing.ts";
 import type { WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
 
@@ -64,9 +62,9 @@ export async function prepareWhatsAppReply(
         values(${route.businessId},'whatsapp.automation.handoff',${source.thread})`;
       return { state: "handoff" as const };
     };
-    if (!key || (workspace.managed && !configuredManagedModel())) return handoff();
-    const config = assistantConfig.safeParse(enforceManagedModel(source.settings, workspace.managed));
-    if (!config.success || modelCatalog[config.data.model].provider !== "openai" ||
+    if (!key) return handoff();
+    const config = whatsappAssistantConfig(source.settings, workspace.managed);
+    if (!config ||
         typeof source.body !== "string" || source.body.length > 3000) return handoff();
     const [savedPreference] = await tx`select language from whatsapp_customer_preferences
       where business_id=${route.businessId} and customer_id=${source.customer_id} and channel_id=${source.channel_id}
@@ -83,7 +81,7 @@ export async function prepareWhatsAppReply(
       where business_id=${route.businessId} and action='whatsapp.automation.attempt'
         and created_at >= now()-interval '1 hour'`;
     if (usage.turns >= whatsappAutomationLimit()) return handoff();
-    const pricing = whatsappPriceConfiguration(route.businessId, config.data.model);
+    const pricing = whatsappPriceConfiguration(route.businessId, config.model);
     if (!pricing) return handoff();
     const reserve = costMicros({ input: pricing.price.inputCeiling, output: maxAssistantOutputTokens }, pricing.price);
     const [budget] = await tx`select coalesce(sum(coalesce(estimated_cost_micros,reserved_cost_micros,0)),0)::text as consumed,
@@ -95,9 +93,9 @@ export async function prepareWhatsAppReply(
       values(${route.businessId},'whatsapp.automation.attempt',${source.thread})`;
     await tx`insert into whatsapp_ai_attempts(business_id,source_message_id,agent_id,model,state,lease_until,
         price_version,input_rate_micros_per_million,output_rate_micros_per_million,reserved_cost_micros)
-      values(${route.businessId},${inboundId},${agentId},${config.data.model},'running',clock_timestamp()+interval '60 seconds',
+      values(${route.businessId},${inboundId},${agentId},${config.model},'running',clock_timestamp()+interval '60 seconds',
         ${pricing.price.version},${pricing.price.inputRate},${pricing.price.outputRate},${reserve})`;
-    return { state: "claimed" as const, serviceEpoch: service.epoch, source, config: config.data, history: [...history].reverse(), language, price: pricing.price };
+    return { state: "claimed" as const, serviceEpoch: service.epoch, source, config, history: [...history].reverse(), language, price: pricing.price };
   });
   if (!key || !claim || claim.state !== "claimed") return claim;
 
