@@ -1,3 +1,4 @@
+import type { TransactionSql } from "postgres";
 import { lockWhatsAppService } from "./managed-whatsapp-service.ts";
 import type { createConnection } from "./connection.ts";
 import { whatsappAutomationEnabled } from "../lib/whatsapp/automation.ts";
@@ -5,22 +6,12 @@ import { preferenceRetentionDays, preferredLanguages } from "../lib/whatsapp/pre
 import type { WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
 import { sendWhatsAppText, type WhatsAppSendResult } from "../lib/whatsapp/send.ts";
 
-export async function dispatchWhatsAppReply(
-  client: ReturnType<typeof createConnection>,
-  route: WhatsAppRoute,
-  messageId: string,
-  options: {
-    graphVersion: string;
-    resolveCredential: (credentialRef: string) => Promise<string | undefined>;
-    send?: typeof fetch;
-  },
-) {
-  const job = await client.begin(async tx => {
-    await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
-    const service = await lockWhatsAppService(tx, route.businessId);
-    if (!service || service.suspended) return;
-    const [row] = await tx`
-      select m.id, m.body, ch.credential_ref, ci.external_customer_id as recipient, o.preference_id is not null as personalized,
+async function readCandidate(tx: TransactionSql, route: WhatsAppRoute, messageId: string, state: "queued" | "uncertain") {
+  const [row] = await tx<{
+    body: string | null; credential_ref: string | null; recipient: string;
+    personalized: boolean; eligible: boolean; automation_epoch: number;
+  }[]>`
+      select c.automation_epoch,m.body, ch.credential_ref, ci.external_customer_id as recipient, o.preference_id is not null as personalized,
         (c.closed_at is null and assistant.active and (
           (o.source_message_id is null and c.needs_human and staff.active and staff_role.name in ('Owner','Assistant manager') and assignment.id is not null)
           or (o.source_message_id is not null and m.staff_membership_id is null and ${whatsappAutomationEnabled(route)}
@@ -40,7 +31,7 @@ export async function dispatchWhatsAppReply(
       join agents assistant on assistant.business_id=c.business_id and assistant.id=c.agent_id
       left join conversation_assignments assignment on assignment.business_id=c.business_id
         and assignment.conversation_id=c.id and assignment.membership_id=staff.id and assignment.ended_at is null
-      where o.business_id=${route.businessId} and o.message_id=${messageId} and o.state='queued'
+      where o.business_id=${route.businessId} and o.message_id=${messageId} and o.state=${state}
         and ch.provider='whatsapp' and ch.external_account_id=${route.phoneNumberId}
         and c.agent_id=${route.agentId ?? null} and m.direction='outbound'
         and (m.staff_membership_id is null or not exists (select 1 from whatsapp_outbox other
@@ -48,13 +39,31 @@ export async function dispatchWhatsAppReply(
           where other.business_id=c.business_id and prior.conversation_id=c.id
             and other.source_message_id is not null and other.state='uncertain'))
       for update of o,c`;
+  return row;
+}
+
+export async function dispatchWhatsAppReply(
+  client: ReturnType<typeof createConnection>,
+  route: WhatsAppRoute,
+  messageId: string,
+  options: {
+    graphVersion: string;
+    resolveCredential: (credentialRef: string) => Promise<string | undefined>;
+    send?: typeof fetch;
+  },
+) {
+  const job = await client.begin(async tx => {
+    await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
+    const service = await lockWhatsAppService(tx, route.businessId);
+    if (!service || service.suspended) return;
+    const row = await readCandidate(tx, route, messageId, "queued");
     if (!row) return;
     const ready = row.eligible && row.credential_ref && row.body;
     // Claim before I/O. A crash after the claim leaves an uncertain job, which is never auto-replayed.
     await tx`update whatsapp_outbox set state=${ready ? "uncertain" : "blocked"} where message_id=${messageId}`;
     if (ready) return {
       epoch: service.epoch, body: String(row.body), credentialRef: String(row.credential_ref),
-      recipient: String(row.recipient), personalized: Boolean(row.personalized),
+      recipient: row.recipient, personalized: row.personalized, automationEpoch: row.automation_epoch,
     };
   });
   if (!job) return;
@@ -66,6 +75,9 @@ export async function dispatchWhatsAppReply(
     await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
     const service = await lockWhatsAppService(tx, route.businessId);
     if (!service || service.suspended || service.epoch !== job.epoch) return false;
+    const candidate = await readCandidate(tx, route, messageId, "uncertain");
+    if (!candidate?.eligible || candidate.automation_epoch !== job.automationEpoch ||
+        candidate.credential_ref !== job.credentialRef || candidate.recipient !== job.recipient || candidate.body !== job.body) return false;
     if (!job.personalized) return true;
     const [current] = await tx<{ thread: string; language: string | null }[]>`
       select c.id as thread,(select p.language from whatsapp_customer_preferences p

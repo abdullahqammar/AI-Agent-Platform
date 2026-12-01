@@ -203,7 +203,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
     await t.test("outbound dispatch claims once and holds ambiguous attempts or revoked credentials", async () => {
       const phone = String(randomInt(100000000, 999999999));
       const route = { businessId: a, accountId: "12345", phoneNumberId: phone, agentId: ownAgent };
-      const ids = [randomUUID(), randomUUID(), randomUUID()];
+      const ids = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
       await withTenant(request, permission, async ({ tx, membershipId }) => {
         await tx.update(schema.roles).set({ name: "Owner" }).where(eq(schema.roles.id, roles[0]));
         const channelId = randomUUID();
@@ -236,10 +236,22 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
       assert.equal(await dispatchWhatsAppReply(client, route, ids[1], options), "uncertain");
       assert.equal(await dispatchWhatsAppReply(client, route, ids[1], options), undefined);
       assert.equal(await dispatchWhatsAppReply(client, route, ids[2], { ...options, resolveCredential: async () => undefined }), "blocked");
+      const [staffReply] = await withTenant(request, permission, ({ tx }) =>
+        tx.select().from(schema.messages).where(eq(schema.messages.id, ids[3])));
+      assert.equal(await dispatchWhatsAppReply(client, route, ids[3], {
+        ...options,
+        resolveCredential: async () => {
+          await withTenant(request, permission, ({ tx }) => tx.update(schema.conversationAssignments)
+            .set({ endedAt: new Date() }).where(eq(schema.conversationAssignments.conversationId, staffReply.conversationId)));
+          return "synthetic-token";
+        },
+      }), "blocked");
+      await withTenant(request, permission, ({ tx }) => tx.update(schema.conversationAssignments)
+        .set({ endedAt: null }).where(eq(schema.conversationAssignments.conversationId, staffReply.conversationId)));
       assert.equal(calls, 2);
       await withTenant(request, permission, async ({ tx }) => {
         const rows = await tx.select().from(schema.whatsappOutbox);
-        assert.deepEqual(ids.map(id => rows.find(row => row.messageId === id)?.state), ["accepted", "uncertain", "blocked"]);
+        assert.deepEqual(ids.map(id => rows.find(row => row.messageId === id)?.state), ["accepted", "uncertain", "blocked", "blocked"]);
       });
       const receipt = { accountId: route.accountId, phoneNumberId: phone, providerMessageId: "wamid.reconciled",
         messageId: ids[1], recipient: "1234567890", state: "delivered" as const, occurredAt: new Date() };
