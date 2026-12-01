@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
 import { getConnection } from "@/db/connection";
-import { readUncertainWhatsAppAttempts } from "@/db/whatsapp-cost-reconciliation";
+import { parseWhatsAppCostCursor, readUncertainWhatsAppAttempts } from "@/db/whatsapp-cost-reconciliation";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
 import { verifiedSession } from "@/lib/workspace";
 
@@ -13,21 +13,24 @@ const usd = new Intl.NumberFormat("en-US", {
   style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6,
 });
 
-async function UnresolvedCosts({ params }: Props) {
-  const [{ workspaceId }, session] = await Promise.all([params, verifiedSession()]);
-  if (!session || !z.uuid().safeParse(workspaceId).success ||
+async function UnresolvedCosts({ params, searchParams }: Props) {
+  const [{ workspaceId }, session, { after }] = await Promise.all([params, verifiedSession(), searchParams]);
+  const cursor = parseWhatsAppCostCursor(after);
+  if (!session || cursor === null || !z.uuid().safeParse(workspaceId).success ||
       !configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).some(route => route.businessId === workspaceId)) notFound();
-  const report = await readUncertainWhatsAppAttempts(getConnection(), session.user.id, workspaceId);
+  const report = await readUncertainWhatsAppAttempts(getConnection(), session.user.id, workspaceId, cursor);
   if (!report) notFound();
+
+  const workspacePath = `/admin/whatsapp-usage/${workspaceId}`;
+  const exportQuery = cursor ? `?after=${encodeURIComponent(cursor.join("_"))}` : "";
 
   return <main className="assistant-studio">
     <Link href="/admin/whatsapp-usage">WhatsApp AI usage</Link>
     <h1>Unresolved AI attempts</h1>
     <p>{report.name} · Oldest attempts first</p>
     {report.attempts.length > 0 && <p>
-      <a href={`/admin/whatsapp-usage/${workspaceId}/export`} download>Download displayed attempts (JSON)</a>
+      <a href={`${workspacePath}/export${exportQuery}`} download>Download displayed attempts (JSON)</a>
     </p>}
-    {report.hasMore && <p>Showing the oldest 50 attempts.</p>}
     {report.attempts.length === 0 ? <p>No unresolved attempts.</p> : <ul className="whatsapp-received-list">
       {report.attempts.map(attempt => <li key={attempt.reference}>
         <strong>{attempt.model}</strong>
@@ -39,6 +42,10 @@ async function UnresolvedCosts({ params }: Props) {
         <details><summary>Attempt reference</summary><code>{attempt.reference}</code></details>
       </li>)}
     </ul>}
+    {(cursor || report.nextCursor) && <nav aria-label="Unresolved attempt pages">
+      {cursor && <p><Link href={workspacePath}>First page</Link></p>}
+      {report.nextCursor && <p><Link href={`?after=${encodeURIComponent(report.nextCursor)}`}>Next page</Link></p>}
+    </nav>}
   </main>;
 }
 

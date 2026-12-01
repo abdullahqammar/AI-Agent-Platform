@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { TransactionSql } from "postgres";
 import type { createConnection } from "./connection.ts";
 
@@ -17,10 +18,20 @@ export async function readUncertainWhatsAppCosts(tx: TransactionSql, workspaceId
   return summary;
 }
 
+const costCursor = z.tuple([z.iso.datetime({ precision: 6 }).refine(value => !value.startsWith("0000")), z.uuid()]);
+
+export function parseWhatsAppCostCursor(value: string | string[] | null | undefined) {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string" || value.length !== 64) return null;
+  const parsed = costCursor.safeParse(value.split("_"));
+  return parsed.success ? parsed.data : null;
+}
+
 export function readUncertainWhatsAppAttempts(
   client: ReturnType<typeof createConnection>,
   userId: string,
   workspaceId: string,
+  cursor?: z.infer<typeof costCursor>,
 ) {
   return client.begin("read only", async tx => {
     const [admin] = await tx`select 1 from platform_admins where user_id=${userId}`;
@@ -32,10 +43,13 @@ export function readUncertainWhatsAppAttempts(
       reference: string; model: string; price_version: string | null; reserved_micros: string | null; occurred_at: string;
     }[]>`
       select source_message_id as reference,model,price_version,reserved_cost_micros::text as reserved_micros,
-        to_char(created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') as occurred_at
+        to_char(created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as occurred_at
       from whatsapp_ai_attempts
       where business_id=${workspaceId} and state='uncertain' and estimated_cost_micros is null
+      ${cursor ? tx`and (created_at,source_message_id)>(${cursor[0]}::timestamptz,${cursor[1]}::uuid)` : tx``}
       order by created_at,source_message_id limit 51`;
-    return { name: workspace.name, attempts: attempts.slice(0, 50), hasMore: attempts.length > 50 };
+    const lastShown = attempts[49];
+    const nextCursor = attempts.length > 50 ? `${lastShown.occurred_at}_${lastShown.reference}` : null;
+    return { name: workspace.name, attempts: attempts.slice(0, 50), hasMore: nextCursor !== null, nextCursor };
   });
 }

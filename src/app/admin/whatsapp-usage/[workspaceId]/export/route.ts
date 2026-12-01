@@ -1,24 +1,26 @@
 import { z } from "zod";
 import { getConnection } from "@/db/connection";
-import { readUncertainWhatsAppAttempts } from "@/db/whatsapp-cost-reconciliation";
+import { parseWhatsAppCostCursor, readUncertainWhatsAppAttempts } from "@/db/whatsapp-cost-reconciliation";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
 import { verifiedSession } from "@/lib/workspace";
 
 const cacheHeaders = { "Cache-Control": "private, no-store" };
 
-export async function GET(_request: Request, context: RouteContext<"/admin/whatsapp-usage/[workspaceId]/export">) {
+export async function GET(request: Request, context: RouteContext<"/admin/whatsapp-usage/[workspaceId]/export">) {
   const [{ workspaceId }, session] = await Promise.all([context.params, verifiedSession()]);
+  const cursor = parseWhatsAppCostCursor(new URL(request.url).searchParams.get("after"));
   const notFound = () => new Response(null, { status: 404, headers: cacheHeaders });
-  if (!session || !z.uuid().safeParse(workspaceId).success ||
+  if (!session || cursor === null || !z.uuid().safeParse(workspaceId).success ||
       !configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).some(route => route.businessId === workspaceId)) return notFound();
 
-  const report = await readUncertainWhatsAppAttempts(getConnection(), session.user.id, workspaceId);
+  const report = await readUncertainWhatsAppAttempts(getConnection(), session.user.id, workspaceId, cursor);
   if (!report) return notFound();
 
   return Response.json({
     workspaceId,
     currency: "USD",
     hasMore: report.hasMore,
+    nextCursor: report.nextCursor,
     attempts: report.attempts,
   }, {
     headers: {

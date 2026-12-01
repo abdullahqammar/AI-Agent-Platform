@@ -1,5 +1,5 @@
 import { readManagedWhatsAppAudit } from "../src/db/managed-whatsapp-audit.ts";
-import { readUncertainWhatsAppAttempts, readUncertainWhatsAppCosts } from "../src/db/whatsapp-cost-reconciliation.ts";
+import { parseWhatsAppCostCursor, readUncertainWhatsAppAttempts, readUncertainWhatsAppCosts } from "../src/db/whatsapp-cost-reconciliation.ts";
 import { readWhatsAppOperations } from "../src/db/whatsapp-operations.ts";
 import { purgeExpiredCustomerPreferences } from "../src/db/customer-preference-retention.ts";
 import { sealCredential } from "../src/lib/assistant/credential-vault.ts";
@@ -593,6 +593,11 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal(costs?.attempts.length, 2);
         assert.equal(costs?.attempts[0].occurred_at.slice(0, 10), "2025-01-02");
         assert.equal(costs?.attempts[0].reserved_micros, "18");
+        assert.ok(costs);
+        const cursor = parseWhatsAppCostCursor(`${costs.attempts[0].occurred_at}_${costs.attempts[0].reference}`);
+        assert.ok(cursor);
+        assert.deepEqual((await readUncertainWhatsAppAttempts(client, actor, a, cursor))?.attempts, costs.attempts.slice(1));
+        assert.equal(parseWhatsAppCostCursor("invalid"), null);
         assert.equal((await readUncertainWhatsAppAttempts(client, actor, b))?.attempts.length, 0);
         const [baseline] = (await readWhatsAppOperations(client, actor, [a]))!;
         await withTenant(request, permission, async ({ tx, membershipId }) => {

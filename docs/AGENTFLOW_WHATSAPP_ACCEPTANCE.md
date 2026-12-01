@@ -42,6 +42,6 @@ Repeat the restore exercise in approved staging before launch:
 
 ## Offline AI cost review
 
-Open **Platform administration → WhatsApp AI usage → Unresolved AI costs** and select a configured workspace. Download the displayed attempts as JSON for authorized offline review. Each file contains at most the 50 oldest unresolved attempts, with UTC timestamps, internal references, model, rate version and original reservations in USD micros. The `hasMore` flag indicates additional attempts.
+Open **Platform administration → WhatsApp AI usage → Unresolved AI costs** and select a configured workspace. Download the displayed attempts as JSON for authorized offline review. Each file includes the current page of up to 50 unresolved attempts, with UTC timestamps, internal references, model, rate version and original reservations in USD micros. Use **Next page** to review older-to-newer results. The export includes a `hasMore` flag and a `nextCursor` value when another page is available.
 
 Compare against approved provider records for the matching time and model. Internal references identify AgentFlow records. Record any ambiguity where provider evidence cannot establish the corresponding request. Keep the export with restricted operational records and follow the applicable retention rules. The export records reservation metadata and does not change budgets or accounting.
