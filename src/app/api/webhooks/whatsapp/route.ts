@@ -17,7 +17,12 @@ export async function POST(request: Request) {
   if (!secret) return new Response(null, { status: 503, headers });
   const signature = request.headers.get("x-hub-signature-256");
   if (!hasWhatsAppSignature(signature)) return new Response(null, { status: 401, headers });
-  const body = await readWhatsappWebhookBody(request);
+  let body: Uint8Array | null;
+  try {
+    body = await readWhatsappWebhookBody(request);
+  } catch {
+    return new Response(null, { status: 400, headers });
+  }
   if (body === null) return new Response(null, { status: 413, headers });
   if (!whatsappSignatureValid(body, signature, secret)) {
     return new Response(null, { status: 401, headers });
