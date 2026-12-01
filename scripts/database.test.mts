@@ -483,6 +483,24 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         }) as typeof fetch };
         assert.equal(await prepareWhatsAppReply(client, { ...route, automaticReplies: false }, source.id, model), undefined);
         assert.equal(await prepareWhatsAppReply(client, { ...route, businessId: b }, source.id, model), undefined);
+        for (const gate of ["AGENTFLOW_RELEASED_FEATURES", "AGENTFLOW_WORKSPACE_ENTITLEMENTS",
+          "AGENTFLOW_WORKSPACE_FEATURE_PREFERENCES"] as const) {
+          delete process.env[gate];
+          try {
+            assert.equal(await prepareWhatsAppReply(client, route, source.id, model), undefined, gate);
+            const cycle = await runWhatsAppCycle(client, [route], { model });
+            assert.equal(cycle.generation, 0, gate);
+            assert.equal(cycle.failedRoutes, 0, gate);
+          } finally {
+            process.env[gate] = controls[gate];
+          }
+        }
+        assert.equal(requests, 0);
+        await withTenant(request, permission, async ({ tx }) => {
+          const attempts = await tx.select({ id: schema.whatsappAiAttempts.sourceMessageId })
+            .from(schema.whatsappAiAttempts).where(eq(schema.whatsappAiAttempts.sourceMessageId, source.id));
+          assert.deepEqual(attempts, []);
+        });
         const results = await Promise.all([prepareWhatsAppReply(client, route, source.id, model),
           prepareWhatsAppReply(client, route, source.id, model)]);
         assert.equal(results.filter(result => result?.state === "queued").length, 1);
