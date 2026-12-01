@@ -38,6 +38,22 @@ test("delivery bodies enforce byte limits with or without a content-length heade
 });
 
 
+test("aborting a stalled webhook body cancels its reader", async () => {
+  const controller = new AbortController();
+  let cancelled = false;
+  const options: RequestInit & { duplex: "half" } = {
+    method: "POST",
+    duplex: "half",
+    body: new ReadableStream({ cancel: () => { cancelled = true; } }),
+  };
+  const request = new Request("https://example.test/api/webhooks/whatsapp", options);
+  const pending = readWhatsappWebhookBody(request, undefined, controller.signal);
+  controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.equal(cancelled, true);
+  assert.equal(request.body?.locked, false);
+});
+
 test("delivery decoding keeps text messages and rejects malformed payloads", () => {
   const payload = {
     object: "whatsapp_business_account",

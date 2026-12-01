@@ -19,7 +19,7 @@ export async function POST(request: Request) {
   if (!hasWhatsAppSignature(signature)) return new Response(null, { status: 401, headers });
   let body: Uint8Array | null;
   try {
-    body = await readWhatsappWebhookBody(request);
+    body = await readWhatsappWebhookBody(request, undefined, AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]));
   } catch {
     return new Response(null, { status: 400, headers });
   }
