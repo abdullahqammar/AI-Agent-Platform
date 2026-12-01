@@ -204,3 +204,9 @@ In disposable PostgreSQL 18.4, the restricted runtime role counted 100 AI attemp
 Decode authenticated deliveries and receipts together. The endpoint verifies HMAC over the raw, capped body before parsing. The decoder validates the shared envelope once and parses route metadata only when it encounters a supported event in that change.
 
 On Node 24.22.3, 60 paired runs per fixture alternated order after 15 warmup pairs. Each measured run averaged 10 decodes. The 445-byte fixture with one text and one receipt took a median of 0.071 ms before and 0.011 ms after. A 69,451-byte fixture with 250 texts and 250 receipts in one change took 8.091 ms before and 0.501 ms after. Decoded outputs matched in both fixtures. These local measurements cover parsing and validation; they exclude signature verification, HTTP and storage. The local production endpoint verified HTTP 200, 400, 401 and 413 using synthetic data.
+
+## Webhook batch database round trips
+
+Inbound processing reuses channel IDs only after the channel row has been locked in the current transaction. Inbound and receipt processing each reset RLS context on tenant changes. Events remain in their original order, and channel, role and assistant checks retain their existing scope.
+
+Node 24.22.3 and loopback PostgreSQL 18.4 replayed a batch of 50 already-stored synthetic deliveries for one channel under the restricted runtime role. Across 15 paired runs after three warmup pairs, alternating implementation order, database statements including transaction boundaries fell from 152 to 54. Median storage time fell from 62.554 ms to 25.419 ms, and both implementations left exactly 50 stored events. These local measurements cover replay storage only. Newly routed message projection and concurrent hosted traffic were outside the benchmark. PostgreSQL regression tests verified interleaved workspace routing, replay, and rollback.

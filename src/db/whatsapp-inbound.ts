@@ -22,16 +22,26 @@ export async function writeWhatsAppDelivery(
   events: Event[],
   byPhone: ReadonlyMap<string, WhatsAppRoute>,
 ) {
+  const lockedChannels = new Map<string, string>();
+  let scopedBusinessId: string | undefined;
   for (const event of events) {
     const route = byPhone.get(event.phoneNumberId);
     if (!route || route.accountId !== event.accountId) throw new Error("WhatsApp channel unavailable");
-    await tx.execute(sql`select set_config('agentflow.business_id', ${route.businessId}, true)`);
-    const [channel] = await tx.select({ id: channelConnections.id }).from(channelConnections)
-      .where(and(eq(channelConnections.businessId, route.businessId),
-        eq(channelConnections.provider, "whatsapp"), eq(channelConnections.externalAccountId, event.phoneNumberId))).for("update");
-    if (!channel) throw new Error("WhatsApp channel unavailable");
+    if (scopedBusinessId !== route.businessId) {
+      await tx.execute(sql`select set_config('agentflow.business_id', ${route.businessId}, true)`);
+      scopedBusinessId = route.businessId;
+    }
+    let channelId = lockedChannels.get(event.phoneNumberId);
+    if (!channelId) {
+      const [channel] = await tx.select({ id: channelConnections.id }).from(channelConnections)
+        .where(and(eq(channelConnections.businessId, route.businessId),
+          eq(channelConnections.provider, "whatsapp"), eq(channelConnections.externalAccountId, event.phoneNumberId))).for("update");
+      if (!channel) throw new Error("WhatsApp channel unavailable");
+      channelId = channel.id;
+      lockedChannels.set(event.phoneNumberId, channelId);
+    }
     const [stored] = await tx.insert(whatsappInboundEvents).values({
-      businessId: route.businessId, channelId: channel.id, providerMessageId: event.id,
+      businessId: route.businessId, channelId, providerMessageId: event.id,
       sender: event.sender, body: event.body, occurredAt: event.occurredAt,
     }).onConflictDoNothing({ target: [whatsappInboundEvents.businessId, whatsappInboundEvents.channelId, whatsappInboundEvents.providerMessageId] })
       .returning({ id: whatsappInboundEvents.id });
@@ -41,14 +51,14 @@ export async function writeWhatsAppDelivery(
       id: agents.id, version: agents.publishedVersion, generation: agents.accessGeneration,
     }).from(agents).innerJoin(agentChannels, and(
       eq(agentChannels.businessId, agents.businessId), eq(agentChannels.agentId, agents.id),
-      eq(agentChannels.channelId, channel.id),
+      eq(agentChannels.channelId, channelId),
     )).innerJoin(agentConfigurations, and(eq(agentConfigurations.businessId, agents.businessId),
       eq(agentConfigurations.agentId, agents.id), eq(agentConfigurations.version, agents.publishedVersion),
     )).where(and(eq(agents.businessId, route.businessId), eq(agents.id, route.agentId), eq(agents.active, true)));
     // Keep ingress durable while an assigned assistant is paused or unconfigured.
     if (!agent?.version) continue;
 
-    const scope = { businessId: route.businessId, channelId: channel.id };
+    const scope = { businessId: route.businessId, channelId };
     const [identity] = await tx.select({ customerId: customerIdentities.customerId }).from(customerIdentities)
       .where(and(eq(customerIdentities.businessId, scope.businessId),
         eq(customerIdentities.channelId, scope.channelId), eq(customerIdentities.externalCustomerId, event.sender)));

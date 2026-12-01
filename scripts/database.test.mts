@@ -171,6 +171,23 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         return tx`select id from whatsapp_inbound_events`;
       });
       assert.equal(foreign.length, 0);
+      const secondRoute = { businessId: b, accountId: "54321", phoneNumberId: String(randomInt(100000000, 999999999)) };
+      await client.begin(async tx => {
+        await tx`select set_config('agentflow.business_id', ${b}, true)`;
+        await tx`insert into channel_connections(business_id,provider,external_account_id)
+          values(${b},'whatsapp',${secondRoute.phoneNumberId})`;
+      });
+      await storeWhatsAppDelivery(client, [{ ...event, id: "wamid.a1" }, { ...event, ...secondRoute, id: "wamid.b1" },
+        { ...event, id: "wamid.a2" }], [route, secondRoute]);
+      await withTenant(request, permission, async ({ tx }) => {
+        const rows = await tx.select().from(schema.whatsappInboundEvents);
+        assert.deepEqual(rows.map(row => row.providerMessageId).sort(), ["wamid.a1", "wamid.a2", event.id]);
+      });
+      await client.begin(async tx => {
+        await tx`select set_config('agentflow.business_id', ${b}, true)`;
+        const rows = await tx`select provider_message_id from whatsapp_inbound_events`;
+        assert.deepEqual(rows.map(row => row.provider_message_id), ["wamid.b1"]);
+      });
     });
 
     await t.test("routed WhatsApp text creates one staff thread per sender across retries", async () => {

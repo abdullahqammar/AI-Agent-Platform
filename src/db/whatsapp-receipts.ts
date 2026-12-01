@@ -15,10 +15,14 @@ export async function writeWhatsAppReceipts(
   receipts: Receipt[],
   byPhone: ReadonlyMap<string, WhatsAppRoute>,
 ) {
+  let scopedBusinessId: string | undefined;
   for (const receipt of receipts) {
     const route = byPhone.get(receipt.phoneNumberId);
     if (!route || route.accountId !== receipt.accountId) continue;
-    await tx.execute(sql`select set_config('agentflow.business_id', ${route.businessId}, true)`);
+    if (scopedBusinessId !== route.businessId) {
+      await tx.execute(sql`select set_config('agentflow.business_id', ${route.businessId}, true)`);
+      scopedBusinessId = route.businessId;
+    }
     const [message] = await tx.execute<{ id: string; external_message_id: string | null }>(sql`
       select m.id, m.external_message_id from whatsapp_outbox o
       join messages m on m.business_id=o.business_id and m.id=o.message_id
