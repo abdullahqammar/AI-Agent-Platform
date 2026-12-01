@@ -24,6 +24,9 @@ async function UnresolvedCosts({ params }: Props) {
     <Link href="/admin/whatsapp-usage">WhatsApp AI usage</Link>
     <h1>Unresolved AI attempts</h1>
     <p>{report.name} · Oldest attempts first</p>
+    {report.attempts.length > 0 && <p>
+      <a href={`/admin/whatsapp-usage/${workspaceId}/export`} download>Download displayed attempts (JSON)</a>
+    </p>}
     {report.hasMore && <p>Showing the oldest 50 attempts.</p>}
     {report.attempts.length === 0 ? <p>No unresolved attempts.</p> : <ul className="whatsapp-received-list">
       {report.attempts.map(attempt => <li key={attempt.reference}>

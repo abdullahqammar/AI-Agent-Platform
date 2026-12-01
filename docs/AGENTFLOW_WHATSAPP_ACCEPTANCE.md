@@ -38,3 +38,10 @@ Repeat the restore exercise in approved staging before launch:
 4. Test staff takeover during generation and before dispatch. Verify that stale AI output cannot be queued or sent after takeover, and that staff cannot resume with unsettled outbound work.
 5. Simulate timeouts and worker termination with mocks. Restart the worker and verify that unresolved attempts remain held for reconciliation. Verify that duplicate and out-of-order receipts do not regress the thread status.
 6. In **Your workspaces → WhatsApp AI usage**, review unresolved attempts across UTC day boundaries. Treat the displayed reservations as estimates. Reconcile test usage with provider records, verify the approved message rules and costs, and record the release decision. Keep customer traffic disabled until known launch blockers are resolved.
+
+
+## Offline AI cost review
+
+Open **Platform administration → WhatsApp AI usage → Unresolved AI costs** and select a configured workspace. Download the displayed attempts as JSON for authorized offline review. Each file contains at most the 50 oldest unresolved attempts, with UTC timestamps, internal references, model, rate version and original reservations in USD micros. The `hasMore` flag indicates additional attempts.
+
+Compare against approved provider records for the matching time and model. Internal references identify AgentFlow records. Record any ambiguity where provider evidence cannot establish the corresponding request. Keep the export with restricted operational records and follow the applicable retention rules. The export records reservation metadata and does not change budgets or accounting.
