@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { z } from "zod";
 import { getConnection } from "@/db/connection";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
+import { featureReleaseAndPreference } from "@/lib/feature-availability";
 import { createWorkspaceEntitlementReader, type WorkspaceEntitlement } from "@/lib/workspace-entitlements";
 import { verifiedSession } from "@/lib/workspace";
 import { changeManagedWhatsAppService, provisionManagedWorkspace, registerWhatsAppChannel } from "./actions";
@@ -17,18 +18,21 @@ const featureLabels = {
   "whatsapp-automation": "WhatsApp automation",
 };
 
-function WorkspaceEntitlements({ entitlement }: { entitlement: WorkspaceEntitlement }) {
+function WorkspaceEntitlements({ businessId, entitlement }: { businessId: string; entitlement: WorkspaceEntitlement }) {
+  const { released, preferred } = featureReleaseAndPreference("whatsapp-automation", businessId);
+  const granted = entitlement.features.includes("whatsapp-automation");
   const labels = {
     direct: "Direct workspace grants",
     unassigned: "No entitlements assigned",
     "missing-plan": "Assigned plan is missing from the catalog",
     invalid: "Deployment entitlement settings are incomplete or invalid",
   };
-  return <p>
-    {entitlement.source === "plan" ? <>Plan <code>{entitlement.plan}</code></> : labels[entitlement.source]}
+  return <>
+    <p>{entitlement.source === "plan" ? <>Plan <code>{entitlement.plan}</code></> : labels[entitlement.source]}
     {entitlement.features.length > 0 && <> · {entitlement.features.map(feature => featureLabels[feature]).join(", ")}</>}
-    {entitlement.source === "plan" && entitlement.features.length === 0 && " · No feature grants"}
-  </p>;
+    {entitlement.source === "plan" && entitlement.features.length === 0 && " · No feature grants"}</p>
+    <p>WhatsApp automation controls · {released ? "released" : "release disabled"} · {granted ? "granted" : "grant missing"} · {preferred ? "preference enabled" : "preference disabled"}</p>
+  </>;
 }
 
 async function ManagedWorkspaces({ searchParams }: Props) {
@@ -154,7 +158,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
               {" · "}{workspace.assistantCount - workspace.publishedCount - workspace.disabledCount} enabled drafts
               {" · "}{workspace.disabledCount} disabled
             </p>}
-            {workspace.available && <WorkspaceEntitlements entitlement={readEntitlement(workspace.businessId)} />}
+            {workspace.available && <WorkspaceEntitlements businessId={workspace.businessId} entitlement={readEntitlement(workspace.businessId)} />}
             {workspace.available && (
               <form className="managed-service-control" action={changeManagedWhatsAppService.bind(null, workspace.businessId, page, requested.data)}>
                 <span>{workspace.suspended ? "WhatsApp paused" : "WhatsApp service allowed"}</span>
