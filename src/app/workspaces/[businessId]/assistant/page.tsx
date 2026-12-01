@@ -61,8 +61,10 @@ async function Studio({ params, searchParams }: Props) {
       : [];
     const [assignment] = selected?.needs_human ? await tx.execute(sql`select id from conversation_assignments
       where business_id=${businessId} and conversation_id=${thread} and membership_id=${membershipId} and ended_at is null`) : [];
-    const [preference] = selected?.provider === "whatsapp" ? await tx.execute<{ language: string; expired: boolean }>(sql`
-      select p.language,p.expires_at<=now() as expired from whatsapp_customer_preferences p
+    const [preference] = selected?.provider === "whatsapp" ? await tx.execute<{ language: string; expired: boolean; expires_at: string }>(sql`
+      select p.language,p.expires_at<=now() as expired,
+        to_char(p.expires_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') as expires_at
+      from whatsapp_customer_preferences p
       join conversations c on c.business_id=p.business_id and c.customer_id=p.customer_id
         and c.channel_id=p.channel_id and c.agent_id=p.agent_id
       where c.business_id=${businessId} and c.id=${thread}`) : [];
@@ -88,6 +90,8 @@ async function Studio({ params, searchParams }: Props) {
   const automationAction = agent && thread ? changeWhatsAppMode.bind(null, businessId, agent, thread) : undefined;
   const retention = preferenceRetentionDays();
   const languages = preferredLanguages();
+  const savedPreference = data.preference;
+  const savedLanguageLabel = savedPreference && languages.get(savedPreference.language);
   const preferenceAction = agent && thread ? reviewWhatsAppPreference.bind(null, businessId, agent, thread) : undefined;
   const fields = (
     <>
@@ -126,17 +130,28 @@ async function Studio({ params, searchParams }: Props) {
             <p>{retention ? `Save the customer’s confirmed reply language for this assistant for ${retention} days.` : "Saving preferences requires a configured retention policy."}</p>
             {query.preference === "save" && <p role="status">Preference saved.</p>}
             {query.preference === "remove" && <p role="status">Preference removed.</p>}
-            {data.preference?.expired && <p>This preference has expired.</p>}
+            {query.preference === "disabled" && <p role="alert">Saving this language is unavailable under the current preference policy.</p>}
+            {savedPreference && <>
+              <p>Saved language · {savedLanguageLabel ?? savedPreference.language}</p>
+              <p>{savedPreference.expired ? "Expired" : "Expires"}{" "}
+                <time dateTime={savedPreference.expires_at}>
+                  {savedPreference.expires_at.replace("T", " ").replace("Z", " UTC")}
+                </time>
+              </p>
+              {!savedPreference.expired && (!savedLanguageLabel || !retention) &&
+                <p>Saved preference is inactive under the current policy.</p>}
+            </>}
             <form action={preferenceAction}>
               {retention && languages.size > 0 ? <>
                 <label>Preferred reply language
-                  <select name="language" defaultValue={data.preference?.language ?? "en"}>
+                  <select name="language" defaultValue={savedLanguageLabel ? savedPreference?.language : ""} required>
+                    <option value="" disabled>Choose a language</option>
                     {[...languages].map(([code, label]) => <option key={code} value={code}>{label}</option>)}
                   </select>
                 </label>
                 <button name="action" value="save">Save preference</button>
               </> : null}
-              {data.preference && <button name="action" value="remove">Remove preference</button>}
+              {savedPreference && <button name="action" value="remove" formNoValidate>Remove preference</button>}
             </form>
           </details>}
           {data.messages.map(m => {
