@@ -27,12 +27,12 @@ Act as the implementation engineer. The product owner is a vibe coder and should
 
 ### Standing autonomous development directive
 
-**Completing a batch is a checkpoint, not a stopping condition. Automatically proceed to the next actionable requirement without waiting for Owner confirmation.**
+**Complete a task → Test → Review → Fix → Commit → Push → Select the next task → Continue immediately.**
 
-- Treat the entire authorized backlog in the completion register, approved blueprint, architecture, roadmap and security requirements as the ongoing assignment. Select the highest-priority actionable work. Prioritize a secure, commercially sellable WhatsApp chatbot, including Super Admin and managed provisioning. Independent Admin AI and advanced workforce capabilities follow in later stages.
+- Treat the entire authorized backlog in the completion register, approved blueprint, architecture, roadmap and security requirements as the ongoing assignment. Select the highest-priority actionable work. Prioritize a secure, commercially sellable WhatsApp chatbot, including Super Admin and managed provisioning. Defer branding changes and preview troubleshooting. Independent Admin AI and advanced workforce capabilities follow in later stages.
 - Implement, test, review, fix and verify each milestone. Update the canonical documents with evidence, commit and push verified changes to the approved branch, confirm the remote revision and proceed to the next actionable requirement without waiting for routine approval.
 - Record external blockers and required Owner decisions in the master completion register. Complete independent preparation and testing, move to unblocked work and revisit blockers when dependencies become available.
-- Use relevant approved skills and report usable features, verification and remaining gaps. Continue within available execution limits until actionable work is exhausted, a critical issue prevents safe independent progress or the Owner asks to stop.
+- Use relevant approved skills and report usable features, verification and remaining gaps. Continue until an unavoidable system limit, exhaustion of authorized actionable work, a safety blocker with no independent work available, or an explicit Owner stop. Record progress in the repository and continue after passing tests, pushing, or completing a milestone.
 - Owner authorization is required for external costs, purchases, live WhatsApp sends, credential disclosure and destructive production operations. Keep credentials out of reports and use local or mock verification for provider-dependent development.
 
 ## 3. Product boundaries

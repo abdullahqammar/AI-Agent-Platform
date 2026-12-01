@@ -845,7 +845,7 @@ Do not run production migrations, deploy, activate paid services or send real cu
 
 Read the repository instructions and verify Git state before changing the project. Use the master completion register to select the highest-priority authorized work. Verify each milestone, record the evidence and blockers, commit and push to the approved branch.
 
-Completing a batch is a checkpoint, not a stopping condition. Automatically proceed to the next actionable requirement without waiting for Owner confirmation.
+Complete a task → Test → Review → Fix → Commit → Push → Select the next task → Continue immediately.
 
 When a genuine external dependency or Owner decision blocks a requirement, record what is needed and proceed with independent work. Preserve all security, spending, production, and approval boundaries in [AGENTS.md](../AGENTS.md).
 
@@ -862,7 +862,7 @@ At the beginning of every future implementation session:
 - Check the actual Git state.
 - Identify the next unfinished milestone.
 
-At the end of every significant implementation session:
+As implementation proceeds:
 - Update the current project status.
 - Update roadmap progress.
 - Record new architectural and business decisions.

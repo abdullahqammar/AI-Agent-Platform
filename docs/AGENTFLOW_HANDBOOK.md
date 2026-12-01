@@ -931,7 +931,7 @@ required capabilities.
 
 ## 34. Checkpoint evidence
 
-Completing a batch is a checkpoint, not a stopping condition. Automatically proceed to the next actionable requirement without waiting for Owner confirmation. Record evidence as work proceeds and share progress updates when useful:
+Complete a task → Test → Review → Fix → Commit → Push → Select the next task → Continue immediately. Record evidence as work proceeds and share progress updates when useful:
 
 1.  **Completed:** actual functionality delivered.
 2.  **Changed:** important files, schema and migrations.
