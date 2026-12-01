@@ -728,7 +728,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           assert.equal(thread.needsHuman, true);
         });
 
-        for (const [index, interruption] of ["takeover", "new-message"].entries()) {
+        for (const [index, interruption] of ["takeover", "new-message", "preference-disabled"].entries()) {
           const incoming = { ...event, id: `wamid.dispatch-${interruption}`, sender: `123456781${index}` };
           await storeWhatsAppDelivery(client, [incoming], [route]);
           const [source] = await withTenant(request, permission, ({ tx }) =>
@@ -751,13 +751,17 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
               if (interruption === "takeover") {
                 await withTenant(request, permission, ({ tx }) => tx.update(schema.conversations)
                   .set({ needsHuman: true, automationEpoch: 1 }).where(eq(schema.conversations.id, source.conversationId)));
-              } else {
+              } else if (interruption === "new-message") {
                 await storeWhatsAppDelivery(client, [{ ...incoming, id: "wamid.dispatch-newer",
                   occurredAt: new Date(incoming.occurredAt.getTime() + 1) }], [route]);
+              } else {
+                delete process.env.AGENTFLOW_WORKSPACE_FEATURE_PREFERENCES;
               }
               return "synthetic-token";
             },
             send: async () => { sends++; throw new Error("Unexpected provider contact"); },
+          }).finally(() => {
+            process.env.AGENTFLOW_WORKSPACE_FEATURE_PREFERENCES = controls.AGENTFLOW_WORKSPACE_FEATURE_PREFERENCES;
           });
           assert.equal(outcome, "blocked");
           assert.equal(sends, 0);
