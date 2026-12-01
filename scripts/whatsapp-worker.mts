@@ -23,7 +23,7 @@ if (process.argv.length !== 3 || (mode !== "--run" && mode !== "--check") || !ro
   try {
     const client = createConnection();
     try {
-      const result = await checkWhatsAppWorkerRoutes(client, routes, allowSend);
+      const result = await checkWhatsAppWorkerRoutes(client, routes, { checkCredentials: allowSend, checkGeneration: allowModel });
       const generationWorkspaces = new Set(allowModel
         ? routes.filter(whatsappAutomationEnabled).map(route => route.businessId)
         : []);
@@ -32,7 +32,7 @@ if (process.argv.length !== 3 || (mode !== "--run" && mode !== "--check") || !ro
         : await readPlatformOpenAIKey(client) ? "available" : "unavailable";
       const missingDailyBudgets = [...generationWorkspaces].filter(id => whatsappDailyBudget(id) === undefined).length;
       console.log("WhatsApp worker route check.", { ...result, aiCredential, missingDailyBudgets });
-      if (result.unmatched || result.credentialsUnavailable || aiCredential === "unavailable" || missingDailyBudgets) {
+      if (result.unmatched || result.credentialsUnavailable || result.unavailableModels || result.missingModelRates || aiCredential === "unavailable" || missingDailyBudgets) {
         process.exitCode = 1;
       }
     } finally {

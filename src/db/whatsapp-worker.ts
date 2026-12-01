@@ -1,6 +1,9 @@
 import type { createConnection } from "./connection.ts";
 import { prepareWhatsAppReply } from "./whatsapp-automation.ts";
 import { dispatchWhatsAppReply } from "./whatsapp-outbound.ts";
+import { approvedModel, modelCatalog } from "../lib/assistant/config.ts";
+import { configuredManagedModel } from "../lib/assistant/managed-model.ts";
+import { whatsappModelRate } from "../lib/whatsapp/pricing.ts";
 import { whatsappAutomationEnabled } from "../lib/whatsapp/automation.ts";
 import { resolveWhatsAppCredential } from "../lib/whatsapp/credentials.ts";
 import type { WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
@@ -95,31 +98,45 @@ export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], 
   return stats;
 }
 
-export async function checkWhatsAppWorkerRoutes(client: Client, routes: WhatsAppRoute[], checkCredentials = false) {
+export async function checkWhatsAppWorkerRoutes(
+  client: Client,
+  routes: WhatsAppRoute[],
+  options: { checkCredentials?: boolean; checkGeneration?: boolean } = {},
+) {
   const matched = await client.begin("read only", async tx => {
-    const refs: (string | null)[] = [];
+    const matches: { ref: string | null; generation: boolean; model: string | null; managed: boolean }[] = [];
     for (const route of routes) {
       if (!route.agentId) continue;
       await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
-      const [match] = await tx<{ credential_ref: string | null }[]>`
-        select ch.credential_ref from channel_connections ch
+      const [match] = await tx<{ ref: string | null; model: string | null; managed: boolean }[]>`
+        select ch.credential_ref as ref,cfg.settings->>'model' as model,
+          exists(select 1 from managed_workspace_provisions where business_id=ch.business_id) as managed
+        from channel_connections ch
         join agent_channels ac on ac.business_id=ch.business_id and ac.channel_id=ch.id
         join agents a on a.business_id=ac.business_id and a.id=ac.agent_id
         join agent_configurations cfg on cfg.business_id=a.business_id and cfg.agent_id=a.id and cfg.version=a.published_version
         where ch.business_id=${route.businessId} and ch.provider='whatsapp'
           and ch.external_account_id=${route.phoneNumberId} and a.id=${route.agentId} and a.active
         limit 1`;
-      if (match) refs.push(match.credential_ref);
+      if (match) matches.push({ ...match, generation: Boolean(options.checkGeneration && whatsappAutomationEnabled(route)) });
     }
-    return refs;
+    return matches;
   });
 
   let credentialsUnavailable = 0;
-  if (checkCredentials) {
-    for (const ref of matched) {
+  if (options.checkCredentials) {
+    for (const { ref } of matched) {
       const token = ref ? await resolveWhatsAppCredential(client, ref).catch(() => undefined) : undefined;
       if (!token) credentialsUnavailable++;
     }
   }
-  return { ready: matched.length, unmatched: routes.length - matched.length, credentialsUnavailable };
+  let unavailableModels = 0;
+  let missingModelRates = 0;
+  for (const match of matched) {
+    if (!match.generation) continue;
+    const model = approvedModel.safeParse(match.managed ? configuredManagedModel() : match.model);
+    if (!model.success || modelCatalog[model.data].provider !== "openai") unavailableModels++;
+    else if (!whatsappModelRate(model.data)) missingModelRates++;
+  }
+  return { ready: matched.length, unmatched: routes.length - matched.length, credentialsUnavailable, unavailableModels, missingModelRates };
 }

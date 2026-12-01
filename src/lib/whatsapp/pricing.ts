@@ -17,16 +17,20 @@ export function whatsappDailyBudget(businessId: string) {
   }
 }
 
-export function whatsappPriceConfiguration(businessId: string, model: string) {
-  const budget = whatsappDailyBudget(businessId);
-  if (budget === undefined) return undefined;
+export function whatsappModelRate(model: string) {
   try {
     const prices = z.record(z.string(), schedule).parse(JSON.parse(process.env.AGENTFLOW_WHATSAPP_AI_PRICES ?? "{}"));
-    const price = Object.hasOwn(prices, model) ? prices[model] : undefined;
-    return price ? { budget, price } : undefined;
+    return Object.hasOwn(prices, model) ? prices[model] : undefined;
   } catch {
     return undefined;
   }
+}
+
+export function whatsappPriceConfiguration(businessId: string, model: string) {
+  const budget = whatsappDailyBudget(businessId);
+  if (budget === undefined) return undefined;
+  const price = whatsappModelRate(model);
+  return price ? { budget, price } : undefined;
 }
 
 export function costMicros(tokens: { input: number; output: number }, price: { inputRate: number; outputRate: number }): number {

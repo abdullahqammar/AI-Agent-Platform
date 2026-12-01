@@ -297,8 +297,12 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         });
         assert.deepEqual(await checkWhatsAppWorkerRoutes(client, [
           route, { ...route, businessId: b }, { ...route, phoneNumberId: "99999" },
-        ]), { ready: 1, unmatched: 2, credentialsUnavailable: 0 });
-        assert.equal((await checkWhatsAppWorkerRoutes(client, [route], true)).credentialsUnavailable, 1);
+        ]), { ready: 1, unmatched: 2, credentialsUnavailable: 0, unavailableModels: 0, missingModelRates: 0 });
+        assert.equal((await checkWhatsAppWorkerRoutes(client, [route], { checkCredentials: true })).credentialsUnavailable, 1);
+        assert.equal((await checkWhatsAppWorkerRoutes(client, [route], { checkGeneration: true })).missingModelRates, 0);
+        process.env.AGENTFLOW_WHATSAPP_AI_PRICES = "{}";
+        assert.equal((await checkWhatsAppWorkerRoutes(client, [route], { checkGeneration: true })).missingModelRates, 1);
+        process.env.AGENTFLOW_WHATSAPP_AI_PRICES = controls.AGENTFLOW_WHATSAPP_AI_PRICES;
         const locked = Promise.withResolvers<void>();
         const release = Promise.withResolvers<void>();
         const lock = client.begin(async tx => {
@@ -376,7 +380,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         });
         const ref = whatsappCredentialRef(a, source.channelId);
         process.env.AGENTFLOW_WHATSAPP_TOKEN_BINDINGS = JSON.stringify({ [ref]: "AGENTFLOW_WHATSAPP_TOKEN_PREFLIGHT_FIXTURE" });
-        assert.equal((await checkWhatsAppWorkerRoutes(client, [route], true)).credentialsUnavailable, 0);
+        assert.equal((await checkWhatsAppWorkerRoutes(client, [route], { checkCredentials: true })).credentialsUnavailable, 0);
         const send = (async (_, options) => {
           assert.equal(JSON.parse(String(options?.body)).text.body, "Open on Mondays.");
           return Response.json({ messages: [{ id: "wamid.automation-receipt" }] });
