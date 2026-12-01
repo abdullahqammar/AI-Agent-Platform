@@ -124,7 +124,7 @@ async function Setup({ params, searchParams }: Props) {
           <p>Store or revoke a credential for a configured number. Saving a token does not verify it with Meta.</p>
           {credential === "saved" && <p role="status">Encrypted WhatsApp credential saved.</p>}
           {credential === "revoked" && <p role="status">WhatsApp credential revoked in AgentFlow. Queued replies were blocked.</p>}
-          {credential === "invalid" && <p role="alert">Enter a valid token or confirm revocation.</p>}
+          {credential === "invalid" && <p role="alert">Choose a credential action and enter a valid token or confirm revocation.</p>}
           {credential === "channel" && <p role="alert">The platform must configure this channel before a token can be saved.</p>}
           {credential === "unavailable" && <p role="alert">Credential encryption is unavailable.</p>}
           {manageable.map(channel => <section key={channel.id} className="channel-credential-entry">

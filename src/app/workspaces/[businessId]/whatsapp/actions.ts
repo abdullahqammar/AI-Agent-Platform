@@ -2,7 +2,7 @@
 
 import { sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { sealCredential } from "@/lib/assistant/credential-vault";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
@@ -34,9 +34,11 @@ export async function saveWhatsAppSetup(businessId: string, form: FormData) {
 
 export async function saveWhatsAppCredential(businessId: string, channelId: string, form: FormData) {
   const path = `/workspaces/${businessId}/whatsapp`;
-  z.uuid().parse(channelId);
-  const action = z.enum(["rotate", "revoke"]).parse(form.get("action"));
+  if (!z.uuid().safeParse(channelId).success) notFound();
   const result = await withWorkspaceRoles(businessId, ["Owner"], async ({ tx, membershipId }) => {
+    const parsedAction = z.enum(["rotate", "revoke"]).safeParse(form.get("action"));
+    if (!parsedAction.success) return "invalid";
+    const action = parsedAction.data;
     const [channel] = await tx.execute<{ external_account_id: string }>(sql`
       select external_account_id from channel_connections where business_id=${businessId}
         and id=${channelId} and provider='whatsapp' for update`);
