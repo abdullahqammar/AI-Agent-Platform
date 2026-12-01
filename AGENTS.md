@@ -66,6 +66,12 @@ Do not introduce advanced analytics, a complex visual automation builder, additi
 - Do not weaken authentication, authorization, database roles, rate limits, or security controls to make tests pass.
 - Use separate migration-owner and restricted runtime database credentials in production, consistent with the repository's deployment design.
 
+### Performance engineering
+
+Apply performance checks throughout development. Discover the benchmarking, React and Next.js, PostgreSQL, and service-cost procedures through the centralized toolkit. Use relevant existing upstream skills on demand.
+
+For significant changes, baseline query counts, response times, throughput or resource use on equivalent synthetic data. Review input-size complexity, authorization and transaction boundaries before batching or caching. Compare results after the change and record scope, sample sizes and limitations. Protect private tenant data from shared caches. Use production 75th-percentile targets of LCP ≤ 2.5 s, INP ≤ 200 ms and CLS ≤ 0.1, with local and field results recorded separately.
+
 ## 5. Database and migration safety
 
 - Inspect existing migration conventions and journal before changing the schema.

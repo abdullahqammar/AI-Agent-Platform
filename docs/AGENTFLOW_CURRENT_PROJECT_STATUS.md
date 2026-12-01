@@ -159,3 +159,17 @@ Business Connect includes **Review knowledge gaps**. A successful model turn tha
 ## WhatsApp operations
 
 Platform administrators can open **Your workspaces → WhatsApp operations** to see the paused state, queued replies and oldest queue entry, uncertain deliveries, and current or expired AI generation leases for workspaces with configured routes. The page uses aggregate database records and exposes no message text or credentials. PostgreSQL tests covered unauthorized access and separation of counts across workspaces. Chromium verified the administrator entry, access denial and mobile layout using a synthetic workspace. Worker heartbeat and live provider health remain unavailable on this page.
+
+
+## Managed workspace register performance
+
+The register now combines workspace and channel reads in one query per tenant and indexes configured routes by phone ID. The read-only transaction sets the tenant context before each scoped read. The previous route matching repeatedly scanned configured routes for each channel. Route indexing costs O(R) time and space for R routes, and each channel needs one lookup plus a scan of its assigned assistants when it matches.
+
+A loopback PostgreSQL 18.4 benchmark compared the two read paths under the restricted runtime role using the same 25 synthetic managed workspaces, four with channels. Node 24.22.3 ran one warmup and 16 paired runs, alternating order at concurrency one. The measured loop included tenant context changes, data reads and materialization. It excluded session verification, provision lookup, rendering and network transport outside loopback.
+
+| Metric | Before | After |
+| --- | ---: | ---: |
+| Statements per 25 workspace reads | 75 | 50 |
+| Median loop elapsed time | 14.65 ms | 11.47 ms |
+
+Read outputs matched after normalizing result containers. A single read-only PostgreSQL EXPLAIN ANALYZE sample for a workspace with a channel measured 0.041 ms and 0.056 ms for the old statements and 0.097 ms for the combined statement. These local timings describe the fixture and do not establish production latency or capacity. Chromium verified managed onboarding, route matching and channel registration on the optimized build.

@@ -40,7 +40,8 @@ async function ManagedWorkspaces({ searchParams }: Props) {
   const requested = z.uuid().safeParse(lookup);
   const page = !lookup && typeof pageParam === "string" && /^[1-9][0-9]{0,7}$/.test(pageParam) ? Number(pageParam) : 1;
   const routes = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES);
-  const register = await getConnection().begin(async tx => {
+  const routeByPhone = new Map(routes.map(route => [route.phoneNumberId, route]));
+  const register = await getConnection().begin("read only", async tx => {
     const [admin] = await tx`select 1 from platform_admins where user_id=${session.user.id}`;
     if (!admin) return null;
     const provisioned = lookup && !requested.success ? [] : await tx<{ business_id: string; created_date: string }[]>`
@@ -51,21 +52,33 @@ async function ManagedWorkspaces({ searchParams }: Props) {
     for (const provision of provisioned.slice(0, pageSize)) {
       const businessId = provision.business_id;
       await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
-      const [workspace] = await tx<{ name: string; draft: { accountId: string; phoneNumberId: string } | null; suspended: boolean }[]>`
-        select name,whatsapp_setup as draft,whatsapp_suspended as suspended from businesses where id=${businessId}`;
-      const channels = await tx<{ phone: string; credential_ref_set: boolean; published_agent_ids: string[] }[]>`
-        select ch.external_account_id as phone,ch.credential_ref is not null as credential_ref_set,
-          array(select a.id::text from agent_channels ac join agents a on a.business_id=ac.business_id and a.id=ac.agent_id
-            where ac.business_id=ch.business_id and ac.channel_id=ch.id and a.active and a.published_version is not null) as published_agent_ids
-        from channel_connections ch where ch.business_id=${businessId} and ch.provider='whatsapp'`;
-      const matched = channels.filter(channel => routes.some(route => route.businessId === businessId &&
-        route.phoneNumberId === channel.phone && route.agentId && channel.published_agent_ids.includes(route.agentId)));
+      const [workspace] = await tx<{
+        name: string;
+        draft: { accountId: string; phoneNumberId: string } | null;
+        suspended: boolean;
+        channels: { phone: string; credential_ref_set: boolean; published_agent_ids: string[] }[];
+      }[]>`
+        select b.name,b.whatsapp_setup as draft,b.whatsapp_suspended as suspended,
+          coalesce((
+            select jsonb_agg(jsonb_build_object(
+              'phone',ch.external_account_id,'credential_ref_set',ch.credential_ref is not null,
+              'published_agent_ids',array(select a.id::text from agent_channels ac
+                join agents a on a.business_id=ac.business_id and a.id=ac.agent_id
+                where ac.business_id=ch.business_id and ac.channel_id=ch.id and a.active and a.published_version is not null)
+            ))
+            from channel_connections ch where ch.business_id=b.id and ch.provider='whatsapp'
+          ),'[]'::jsonb) as channels
+        from businesses b where b.id=${businessId}`;
+      const matched = (workspace?.channels ?? []).filter(channel => {
+        const route = routeByPhone.get(channel.phone);
+        return route?.businessId === businessId && route.agentId && channel.published_agent_ids.includes(route.agentId);
+      });
+      const draftRoute = workspace?.draft && routeByPhone.get(workspace.draft.phoneNumberId);
       rows.push({ businessId, createdDate: provision.created_date, name: workspace?.name ?? "Workspace unavailable",
         available: Boolean(workspace), suspended: workspace?.suspended ?? false,
         hasDraft: Boolean(workspace?.draft), routeCount: matched.length,
-        canRegister: routes.some(route => route.businessId === businessId && route.agentId &&
-          route.phoneNumberId === workspace?.draft?.phoneNumberId && route.accountId === workspace?.draft?.accountId &&
-          !matched.some(channel => channel.phone === route.phoneNumberId)),
+        canRegister: Boolean(draftRoute?.businessId === businessId && draftRoute.agentId &&
+          draftRoute.accountId === workspace?.draft?.accountId && !matched.some(channel => channel.phone === draftRoute.phoneNumberId)),
         credentialCount: matched.filter(channel => channel.credential_ref_set).length });
     }
     return { workspaces: rows, hasNext: provisioned.length > pageSize };
