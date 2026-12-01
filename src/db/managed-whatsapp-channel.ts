@@ -8,6 +8,7 @@ export async function registerManagedWhatsAppChannel(
   routes: WhatsAppRoute[],
 ) {
   return client.begin(async tx => {
+    await tx`select set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
     const [admin] = await tx`select 1 from platform_admins where user_id=${actor} for share`;
     if (!admin) return "denied";
     const [managed] = await tx`select 1 from managed_workspace_provisions where business_id=${businessId}`;
@@ -40,5 +41,9 @@ export async function registerManagedWhatsAppChannel(
     await tx`insert into managed_whatsapp_registration_events(business_id,channel_id,actor_subject)
       values(${businessId},${channel.id},${actor})`;
     return "registered";
+  }).catch((error: unknown) => {
+    if (error instanceof Error && "code" in error &&
+        (error.code === "55P03" || error.code === "57014")) return "registration-busy" as const;
+    throw error;
   });
 }

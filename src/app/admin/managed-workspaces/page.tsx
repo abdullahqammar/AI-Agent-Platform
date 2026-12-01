@@ -108,6 +108,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
     {result === "busy" && <p role="alert">The service change timed out. Check the current state and try again.</p>}
     {result === "resumed" && <p role="status">WhatsApp service resumed. Previously blocked replies stay blocked.</p>}
     {result === "registered" && <p role="status">WhatsApp channel registered. Live verification is still pending.</p>}
+    {result === "registration-busy" && <p role="alert">Channel registration timed out. Try again.</p>}
     {result === "already-registered" && <p role="status">This WhatsApp channel is already registered.</p>}
     {result === "route-required" && <p role="alert">The customer’s setup draft must match a platform-authorized route.</p>}
     {result === "assistant-required" && <p role="alert">Publish and enable the assistant assigned to this route before registering it.</p>}

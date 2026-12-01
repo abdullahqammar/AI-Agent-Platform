@@ -1003,6 +1003,23 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           .set({ whatsappSetup: { accountId: route.accountId, phoneNumberId } }).where(eq(schema.businesses.id, a)));
         assert.equal(await registerManagedWhatsAppChannel(client, actor, a, [{ ...route, accountId: "54321" }]), "route-required");
         assert.equal(await registerManagedWhatsAppChannel(client, actor, a, [{ ...route, agentId: randomUUID() }]), "assistant-required");
+        const registrationLocked = Promise.withResolvers<void>();
+        const releaseRegistration = Promise.withResolvers<void>();
+        const registrationLock = client.begin(async tx => {
+          await tx`lock table public.managed_whatsapp_registration_events in access exclusive mode`;
+          registrationLocked.resolve();
+          await releaseRegistration.promise;
+        });
+        try {
+          await Promise.race([registrationLocked.promise, registrationLock]);
+          assert.equal(await registerManagedWhatsAppChannel(client, actor, a, [route]), "registration-busy");
+          const channels = await withTenant(request, permission, ({ tx }) => tx.select()
+            .from(schema.channelConnections).where(eq(schema.channelConnections.externalAccountId, phoneNumberId)));
+          assert.deepEqual(channels, []);
+        } finally {
+          releaseRegistration.resolve();
+          await registrationLock;
+        }
         const results = await Promise.all([registerManagedWhatsAppChannel(client, actor, a, [route]),
           registerManagedWhatsAppChannel(client, actor, a, [route])]);
         assert.deepEqual(results.sort(), ["already-registered", "registered"]);
