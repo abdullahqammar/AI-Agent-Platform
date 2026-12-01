@@ -58,6 +58,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
         suspended: boolean;
         assistant_count: number;
         published_count: number;
+        disabled_count: number;
         channels: { phone: string; credential_ref_set: boolean; published_agent_ids: string[] }[];
       }[]>`
         select b.name,b.whatsapp_setup as draft,b.whatsapp_suspended as suspended, stats.*,
@@ -73,7 +74,8 @@ async function ManagedWorkspaces({ searchParams }: Props) {
         from businesses b
         cross join lateral (
           select count(*)::int as assistant_count,
-            count(*) filter (where active and published_version is not null)::int as published_count
+            count(*) filter (where active and published_version is not null)::int as published_count,
+            count(*) filter (where not active)::int as disabled_count
           from agents where business_id=b.id
         ) stats where b.id=${businessId}`;
       const matched = (workspace?.channels ?? []).filter(channel => {
@@ -83,6 +85,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
       const draftRoute = workspace?.draft && routeByPhone.get(workspace.draft.phoneNumberId);
       rows.push({ businessId, createdDate: provision.created_date, name: workspace?.name ?? "Workspace unavailable",
         assistantCount: workspace?.assistant_count ?? 0, publishedCount: workspace?.published_count ?? 0,
+        disabledCount: workspace?.disabled_count ?? 0,
         available: Boolean(workspace), suspended: workspace?.suspended ?? false,
         hasDraft: Boolean(workspace?.draft), routeCount: matched.length,
         canRegister: Boolean(draftRoute?.businessId === businessId && draftRoute.agentId &&
@@ -143,6 +146,8 @@ async function ManagedWorkspaces({ searchParams }: Props) {
               : workspace.hasDraft ? "WhatsApp setup draft saved · routing pending" : "WhatsApp setup pending"}</p>
             {workspace.available && <p>
               Assistants · {workspace.assistantCount} total · {workspace.publishedCount} enabled and published
+              {" · "}{workspace.assistantCount - workspace.publishedCount - workspace.disabledCount} enabled drafts
+              {" · "}{workspace.disabledCount} disabled
             </p>}
             {workspace.available && <WorkspaceEntitlements businessId={workspace.businessId} />}
             {workspace.available && (
