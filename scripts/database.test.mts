@@ -295,7 +295,19 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         release.resolve();
         await lock;
       }
-      await Promise.all([dispatchWhatsAppReply(client, route, ids[0], options), dispatchWhatsAppReply(client, route, ids[0], options)]);
+      const preference = process.env.AGENTFLOW_WORKSPACE_FEATURE_PREFERENCES;
+      delete process.env.AGENTFLOW_WORKSPACE_FEATURE_PREFERENCES;
+      try {
+        const automaticRoute = { ...route, automaticReplies: true };
+        const outcomes = await Promise.all([
+          dispatchWhatsAppReply(client, automaticRoute, ids[0], options),
+          dispatchWhatsAppReply(client, automaticRoute, ids[0], options),
+        ]);
+        assert.equal(outcomes.filter(outcome => outcome === "accepted").length, 1);
+        assert.equal(calls, 1);
+      } finally {
+        if (preference !== undefined) process.env.AGENTFLOW_WORKSPACE_FEATURE_PREFERENCES = preference;
+      }
       assert.equal(await dispatchWhatsAppReply(client, route, ids[1], options), "uncertain");
       assert.equal(await dispatchWhatsAppReply(client, route, ids[1], options), undefined);
       assert.equal(await dispatchWhatsAppReply(client, route, ids[2], { ...options, resolveCredential: async () => undefined }), "blocked");
