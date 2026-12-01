@@ -7,6 +7,7 @@ import { TenantAccessDenied } from "@/db";
 import { agents, businesses } from "@/db/schema";
 import { withWorkspaceRoles } from "../assistant/store";
 import { openCredential } from "@/lib/assistant/credential-vault";
+import { whatsappAutomationEnabled } from "@/lib/whatsapp/automation";
 import { whatsappCredentialRef } from "@/lib/whatsapp/credentials";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
 import { saveWhatsAppCredential, saveWhatsAppSetup } from "./actions";
@@ -101,6 +102,11 @@ async function Setup({ params, searchParams }: Props) {
             {business.draft && <li aria-current="step">
               <Link2 size={18} aria-hidden="true" />
               <p><strong>{connection}</strong>
+                {draftRoute && assigned && <span>{business.suspended
+                  ? "Automatic replies are paused with WhatsApp service."
+                  : whatsappAutomationEnabled(draftRoute)
+                    ? "Automatic replies are enabled in configuration."
+                    : "Automatic replies are disabled in configuration."}</span>}
                 {routedChannel && <span>{routedChannel.inbound_recorded
                   ? "Inbound message recorded for this number."
                   : "No inbound message recorded for this number yet."}</span>}
