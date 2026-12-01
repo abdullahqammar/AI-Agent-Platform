@@ -495,7 +495,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         let ambiguousCalls = 0;
         const ambiguous = { key: "synthetic", send: (async () => {
           ambiguousCalls++;
-          throw new Error("synthetic transport failure");
+          return new Response(null, { status: 502, headers: { "x-request-id": "req_synthetic502" } });
         }) as typeof fetch };
         await Promise.all(sources.map(message => prepareWhatsAppReply(client, route, message.id, ambiguous)));
         assert.equal(ambiguousCalls, 1);
@@ -506,6 +506,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           assert.equal(holds[0].state, "uncertain");
           assert.equal(holds[0].reservedCost, 18);
           assert.equal(holds[0].estimatedCost, null);
+          assert.equal(holds[0].providerRequestId, "req_synthetic502");
         });
         process.env.AGENTFLOW_WHATSAPP_AI_DAILY_BUDGETS = JSON.stringify({ [a]: 1000 });
         const gap = { ...event, id: "wamid.knowledge-gap", sender: "1234567896", body: "Do you have a verified price?" };
@@ -745,6 +746,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal(costs?.attempts.length, 2);
         assert.equal(costs?.attempts[0].occurred_at.slice(0, 10), "2025-01-02");
         assert.equal(costs?.attempts[0].reserved_micros, "18");
+        assert.equal(costs?.attempts[0].provider_request_id, "req_synthetic502");
         assert.ok(costs);
         const cursor = parseWhatsAppCostCursor(`${costs.attempts[0].occurred_at}_${costs.attempts[0].reference}`);
         assert.ok(cursor);

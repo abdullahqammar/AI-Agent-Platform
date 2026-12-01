@@ -40,9 +40,9 @@ export function readUncertainWhatsAppAttempts(
     const [workspace] = await tx<{ name: string }[]>`select name from businesses where id=${workspaceId}`;
     if (!workspace) return null;
     const attempts = await tx<{
-      reference: string; model: string; price_version: string | null; reserved_micros: string | null; occurred_at: string;
+      reference: string; model: string; price_version: string | null; reserved_micros: string | null; occurred_at: string; provider_request_id: string | null;
     }[]>`
-      select source_message_id as reference,model,price_version,reserved_cost_micros::text as reserved_micros,
+      select source_message_id as reference,model,price_version,provider_request_id,reserved_cost_micros::text as reserved_micros,
         to_char(created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as occurred_at
       from whatsapp_ai_attempts
       where business_id=${workspaceId} and state='uncertain' and estimated_cost_micros is null

@@ -39,6 +39,7 @@ async function UnresolvedCosts({ params, searchParams }: Props) {
           ? "No recorded reservation"
           : `${usd.format(Number(attempt.reserved_micros) / 1_000_000)} reserved`}</p>
         {attempt.price_version && <p>Rate version {attempt.price_version}</p>}
+        {attempt.provider_request_id && <p>Provider request ID <code>{attempt.provider_request_id}</code></p>}
         <details><summary>Attempt reference</summary><code>{attempt.reference}</code></details>
       </li>)}
     </ul>}

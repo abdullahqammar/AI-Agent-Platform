@@ -351,6 +351,7 @@ export const whatsappAiAttempts = pgTable("whatsapp_ai_attempts", {
   leaseUntil: instant("lease_until").notNull(),
   inputTokens: integer("input_tokens"),
   outputTokens: integer("output_tokens"),
+  providerRequestId: text("provider_request_id"),
   priceVersion: text("price_version"),
   inputRate: bigint("input_rate_micros_per_million", { mode: "number" }),
   outputRate: bigint("output_rate_micros_per_million", { mode: "number" }),
@@ -359,6 +360,7 @@ export const whatsappAiAttempts = pgTable("whatsapp_ai_attempts", {
 }, (t) => [
   foreignKey({ name: "whatsapp_ai_source_tenant_fk", columns: [t.businessId, t.sourceMessageId], foreignColumns: [messages.businessId, messages.id] }),
   foreignKey({ name: "whatsapp_ai_agent_tenant_fk", columns: [t.businessId, t.agentId], foreignColumns: [agents.businessId, agents.id] }),
+  check("whatsapp_ai_provider_request_id", sql`${t.providerRequestId} ~ '^req_[A-Za-z0-9]{1,123}$'`),
   check("whatsapp_ai_attempt_state", sql`${t.state} in ('running','finished','uncertain')`),
   index().on(t.businessId, t.state, t.leaseUntil),
   index("whatsapp_ai_attempts_business_created_at_idx").on(t.businessId, t.createdAt),

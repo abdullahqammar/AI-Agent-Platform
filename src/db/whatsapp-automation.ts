@@ -104,12 +104,16 @@ export async function prepareWhatsAppReply(
 
   const { source, config, history } = claim;
   let contacted = false;
+  let providerRequestId: string | null = null;
   const boundedSend: typeof fetch = async (url, init) => {
     // Conservatively bound prompt bytes and leave allowance for provider framing.
     if (Buffer.byteLength(String(init?.body ?? "")) + 1024 > claim.price.inputCeiling) throw new Error("Prompt exceeds reservation");
     if (model.resolveKey && await model.resolveKey() !== key) throw new Error("Platform credential changed");
     contacted = true;
-    return model.send(url, init);
+    const response = await model.send(url, init);
+    const requestId = response.headers.get("x-request-id");
+    if (requestId && /^req_[A-Za-z0-9]{1,123}$/.test(requestId)) providerRequestId = requestId;
+    return response;
   };
   const reply = await generateAnswer(config, history, String(source.body), boundedSend, key, [], claim.language).catch(() => null);
   const estimated = reply
@@ -126,7 +130,7 @@ export async function prepareWhatsAppReply(
       where c.id=${source.thread} for update of c for share of a`;
     const [attempt] = await tx`update whatsapp_ai_attempts
       set state=${reply || !contacted ? 'finished' : 'uncertain'},
-          estimated_cost_micros=${estimated},
+          estimated_cost_micros=${estimated},provider_request_id=${providerRequestId},
           input_tokens=${reply?.usage.inputTokens ?? null},output_tokens=${reply?.usage.outputTokens ?? null}
       where source_message_id=${inboundId} and state='running' and lease_until>clock_timestamp() returning source_message_id`;
     if (!attempt || !service || service.suspended || service.epoch !== claim.serviceEpoch ||

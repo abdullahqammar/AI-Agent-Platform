@@ -1,0 +1,2 @@
+ALTER TABLE "whatsapp_ai_attempts" ADD COLUMN "provider_request_id" text;--> statement-breakpoint
+ALTER TABLE "whatsapp_ai_attempts" ADD CONSTRAINT "whatsapp_ai_provider_request_id" CHECK ("whatsapp_ai_attempts"."provider_request_id" ~ '^req_[A-Za-z0-9]{1,123}$');
