@@ -13,37 +13,44 @@ type EntitlementEnvironment = {
   AGENTFLOW_WORKSPACE_ENTITLEMENTS?: string;
 };
 
-type WorkspaceEntitlement = { features: readonly WorkspaceFeature[] } & (
+export type WorkspaceEntitlement = { features: readonly WorkspaceFeature[] } & (
   | { source: "plan"; plan: string }
   | { source: "direct" | "unassigned" | "missing-plan" | "invalid" }
 );
 
-export function readWorkspaceEntitlement(
-  workspaceId: string,
+export function createWorkspaceEntitlementReader(
   environment: EntitlementEnvironment = {
     AGENTFLOW_FEATURE_PLANS: process.env.AGENTFLOW_FEATURE_PLANS,
     AGENTFLOW_WORKSPACE_PLANS: process.env.AGENTFLOW_WORKSPACE_PLANS,
     AGENTFLOW_WORKSPACE_ENTITLEMENTS: process.env.AGENTFLOW_WORKSPACE_ENTITLEMENTS,
   },
-): WorkspaceEntitlement {
+): (workspaceId: string) => WorkspaceEntitlement {
   const { AGENTFLOW_FEATURE_PLANS: catalog, AGENTFLOW_WORKSPACE_PLANS: workspacePlans } = environment;
   if (catalog === undefined && workspacePlans === undefined) {
     const grants = new Set(environment.AGENTFLOW_WORKSPACE_ENTITLEMENTS?.split(",").map(value => value.trim()));
-    const features = workspaceFeature.options.filter(feature => grants.has(`${workspaceId}:${feature}`));
-    return features.length ? { source: "direct", features } : { source: "unassigned", features: [] };
+    return workspaceId => {
+      const features = workspaceFeature.options.filter(feature => grants.has(`${workspaceId}:${feature}`));
+      return features.length ? { source: "direct", features } : { source: "unassigned", features: [] };
+    };
   }
-  if (catalog === undefined || workspacePlans === undefined) return { source: "invalid", features: [] };
+  if (catalog === undefined || workspacePlans === undefined) return () => ({ source: "invalid", features: [] });
 
   try {
     const planCatalog = plans.parse(JSON.parse(catalog));
     const workspaceAssignments = assignments.parse(JSON.parse(workspacePlans));
-    if (!Object.hasOwn(workspaceAssignments, workspaceId)) return { source: "unassigned", features: [] };
-    const plan = workspaceAssignments[workspaceId];
-    if (!Object.hasOwn(planCatalog, plan)) return { source: "missing-plan", features: [] };
-    return { source: "plan", plan, features: [...new Set(planCatalog[plan])] };
+    return workspaceId => {
+      if (!Object.hasOwn(workspaceAssignments, workspaceId)) return { source: "unassigned", features: [] };
+      const plan = workspaceAssignments[workspaceId];
+      if (!Object.hasOwn(planCatalog, plan)) return { source: "missing-plan", features: [] };
+      return { source: "plan", plan, features: [...new Set(planCatalog[plan])] };
+    };
   } catch {
-    return { source: "invalid", features: [] };
+    return () => ({ source: "invalid", features: [] });
   }
+}
+
+export function readWorkspaceEntitlement(workspaceId: string, environment?: EntitlementEnvironment): WorkspaceEntitlement {
+  return createWorkspaceEntitlementReader(environment)(workspaceId);
 }
 
 export function workspaceEntitled(

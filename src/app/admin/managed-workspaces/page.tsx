@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { z } from "zod";
 import { getConnection } from "@/db/connection";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
-import { readWorkspaceEntitlement } from "@/lib/workspace-entitlements";
+import { createWorkspaceEntitlementReader, type WorkspaceEntitlement } from "@/lib/workspace-entitlements";
 import { verifiedSession } from "@/lib/workspace";
 import { changeManagedWhatsAppService, provisionManagedWorkspace, registerWhatsAppChannel } from "./actions";
 
@@ -17,8 +17,7 @@ const featureLabels = {
   "whatsapp-automation": "WhatsApp automation",
 };
 
-function WorkspaceEntitlements({ businessId }: { businessId: string }) {
-  const entitlement = readWorkspaceEntitlement(businessId);
+function WorkspaceEntitlements({ entitlement }: { entitlement: WorkspaceEntitlement }) {
   const labels = {
     direct: "Direct workspace grants",
     unassigned: "No entitlements assigned",
@@ -97,6 +96,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
   });
   if (!register) notFound();
   const { workspaces, hasNext } = register;
+  const readEntitlement = createWorkspaceEntitlementReader();
   return <main className="assistant-studio managed-console">
     <Link href="/admin">Platform administration</Link>
     <h1>Managed workspaces</h1>
@@ -154,7 +154,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
               {" · "}{workspace.assistantCount - workspace.publishedCount - workspace.disabledCount} enabled drafts
               {" · "}{workspace.disabledCount} disabled
             </p>}
-            {workspace.available && <WorkspaceEntitlements businessId={workspace.businessId} />}
+            {workspace.available && <WorkspaceEntitlements entitlement={readEntitlement(workspace.businessId)} />}
             {workspace.available && (
               <form className="managed-service-control" action={changeManagedWhatsAppService.bind(null, workspace.businessId, page, requested.data)}>
                 <span>{workspace.suspended ? "WhatsApp paused" : "WhatsApp service allowed"}</span>
