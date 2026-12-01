@@ -9,7 +9,7 @@ import type { WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
 type Client = ReturnType<typeof createConnection>;
 type Dispatch = Parameters<typeof dispatchWhatsAppReply>[3];
 
-async function candidates(client: Client, route: WhatsAppRoute, generate: boolean) {
+async function candidates(client: Client, route: WhatsAppRoute, dispatch: boolean, generate: boolean) {
   return client.begin(async tx => {
     await tx`select set_config('agentflow.business_id', ${route.businessId}, true),
       set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
@@ -33,7 +33,7 @@ async function candidates(client: Client, route: WhatsAppRoute, generate: boolea
     }
     const [service] = await tx`select whatsapp_suspended from businesses where id=${route.businessId}`;
     if (!service || service.whatsapp_suspended) return { expired: expired.length, queued: [], inbound: [] };
-    const queued = await tx<{ id: string }[]>`
+    const queued = dispatch ? await tx<{ id: string }[]>`
       select m.id from whatsapp_outbox o join messages m on m.business_id=o.business_id and m.id=o.message_id
       join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
       join channel_connections ch on ch.business_id=m.business_id and ch.id=m.channel_id
@@ -42,7 +42,7 @@ async function candidates(client: Client, route: WhatsAppRoute, generate: boolea
         and (m.staff_membership_id is null or not exists (select 1 from whatsapp_outbox other
           join messages prior on prior.business_id=other.business_id and prior.id=other.message_id
           where prior.conversation_id=c.id and other.source_message_id is not null and other.state='uncertain'))
-      order by o.created_at,m.id limit 10`;
+      order by o.created_at,m.id limit 10` : [];
     const inbound = generate ? await tx<{ id: string }[]>`
       select latest.id from conversations c
       join businesses b on b.id=c.business_id
@@ -75,7 +75,9 @@ export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], 
     if (options.signal?.aborted) break;
     if (!route.agentId) continue;
     try {
-      const jobs = await candidates(client, route, Boolean(options.model && whatsappAutomationEnabled(route)));
+      const jobs = await candidates(
+        client, route, Boolean(options.dispatch), Boolean(options.model && whatsappAutomationEnabled(route)),
+      );
       stats.recovered += jobs.expired;
       if (options.dispatch) {
         for (const job of jobs.queued) {

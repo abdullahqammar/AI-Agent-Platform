@@ -419,8 +419,15 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         });
         try {
           await Promise.race([locked.promise, lock]);
+          assert.equal((await runWhatsAppCycle(client, [route], {})).failedRoutes, 0);
           const result = await Promise.race([
-            runWhatsAppCycle(client, [route], {}),
+            runWhatsAppCycle(client, [route], {
+              dispatch: {
+                graphVersion: "v23.0",
+                resolveCredential: async () => undefined,
+                send: async () => { throw new Error("Unexpected provider contact"); },
+              },
+            }),
             new Promise<null>(resolve => setTimeout(() => resolve(null), 8000).unref()),
           ]);
           assert.equal(result?.failedRoutes, 1);
