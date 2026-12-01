@@ -182,3 +182,12 @@ Migration 0028 adds a partial B-tree index keyed by workspace, creation time and
 On disposable PostgreSQL 18.4, one synthetic workspace held 20,000 attempts with 10,000 uncertain. The restricted runtime role read 51 rows after a cursor roughly three-quarters through the time range. Before and after each used 12 measured warm runs after one discarded warmup. Median database execution fell from 4.2565 ms to 0.136 ms. Median shared buffer hits fell from 314 to 5. EXPLAIN ANALYZE changed from sequential scan and sort to ordered index scan. This measured the local SQL query only. Production traffic, write overhead, and index build time remain unmeasured.
 
 The migration applied locally and a second run applied zero migrations. Schedule the index build through the approved deployment process because the standard CREATE INDEX may block writes during the build.
+
+
+## Daily AI budget admission performance
+
+Migration 0029 indexes attempt history by workspace and creation time. The worker uses this range when totaling estimates and outstanding reservations before generating a reply. The reservation formula, workspace lock and tenant scope are unchanged.
+
+A disposable PostgreSQL 18.4 benchmark gave one synthetic workspace 20,000 attempts with 200 in the active UTC budget window. The restricted runtime role ran the same budget query before and after the index, with 12 measured warm runs and one discarded warmup in each condition. Median execution fell from 4.0305 ms to 0.764 ms and median shared buffer hits from 334 to 203. EXPLAIN ANALYZE switched from a sequential scan to an index range scan. Both queries returned 4,000 synthetic USD micros and no overrun. Local timings exclude production traffic, index build time and write overhead.
+
+The migration applied locally and a second run applied zero migrations. Plan the hosted index build through the approved deployment process because a standard CREATE INDEX can block writes during the build.

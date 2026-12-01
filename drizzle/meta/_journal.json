@@ -204,6 +204,13 @@
       "when": 1796129879551,
       "tag": "0028_whatsapp_uncertain_cost_cursor",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796130044398,
+      "tag": "0029_whatsapp_daily_budget_window",
+      "breakpoints": true
     }
   ]
 }

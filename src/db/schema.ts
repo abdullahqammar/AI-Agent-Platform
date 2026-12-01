@@ -361,6 +361,7 @@ export const whatsappAiAttempts = pgTable("whatsapp_ai_attempts", {
   foreignKey({ name: "whatsapp_ai_agent_tenant_fk", columns: [t.businessId, t.agentId], foreignColumns: [agents.businessId, agents.id] }),
   check("whatsapp_ai_attempt_state", sql`${t.state} in ('running','finished','uncertain')`),
   index().on(t.businessId, t.state, t.leaseUntil),
+  index("whatsapp_ai_attempts_business_created_at_idx").on(t.businessId, t.createdAt),
   index("whatsapp_ai_uncertain_cost_cursor_idx").on(t.businessId, t.createdAt, t.sourceMessageId)
     .where(sql`${t.state} = 'uncertain' and ${t.estimatedCost} is null`),
 ]).enableRLS();

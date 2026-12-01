@@ -1,0 +1,1 @@
+CREATE INDEX "whatsapp_ai_attempts_business_created_at_idx" ON "whatsapp_ai_attempts" USING btree ("business_id","created_at");
