@@ -19,6 +19,7 @@ export async function saveWhatsAppSetup(businessId: string, form: FormData) {
       phoneNumberId: form.get("phoneNumberId"),
     });
     if (!details.success) return "invalid";
+    await tx.execute(sql`select set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`);
     const draft = JSON.stringify(details.data);
     const updated = await tx.execute(sql`update businesses set whatsapp_setup=${draft}::jsonb
       where id=${businessId} and whatsapp_setup is distinct from ${draft}::jsonb returning id`);
@@ -27,6 +28,12 @@ export async function saveWhatsAppSetup(businessId: string, form: FormData) {
         values(${businessId},${membershipId},'whatsapp.setup.saved',${businessId})`);
     }
     return "saved";
+  }).catch((error: unknown) => {
+    // Drizzle wraps errors from the underlying PostgreSQL statement.
+    const cause = error instanceof Error ? error.cause : undefined;
+    if (cause instanceof Error && "code" in cause &&
+        (cause.code === "55P03" || cause.code === "57014")) return "busy" as const;
+    throw error;
   });
   revalidatePath(path);
   redirect(`${path}?setup=${result}`);

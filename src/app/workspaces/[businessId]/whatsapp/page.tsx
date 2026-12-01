@@ -88,6 +88,7 @@ async function Setup({ params, searchParams }: Props) {
               <input name="phoneNumberId" inputMode="numeric" pattern="[0-9]{5,32}" required defaultValue={business.draft?.phoneNumberId} />
               <small className="hint">Use the ID shown in Meta’s API Setup screen.</small>
             </label>
+            {setup === "busy" && <p role="alert">Saving setup details timed out. Try again.</p>}
             {setup === "invalid" && <p role="alert">Enter both numeric IDs. Each ID must be 5–32 digits.</p>}
             <button className="channel-button">Save setup details <ArrowRight size={17} aria-hidden="true" /></button>
             {setup === "saved" && business.draft && <p role="status">Setup details saved.</p>}
