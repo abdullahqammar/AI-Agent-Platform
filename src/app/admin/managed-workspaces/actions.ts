@@ -31,8 +31,9 @@ export async function provisionManagedWorkspace(form: FormData) {
 export async function changeManagedWhatsAppService(businessId: string, page: number, workspace: string | undefined, form: FormData) {
   const session = await verifiedSession();
   if (!session || !z.uuid().safeParse(businessId).success) notFound();
-  const action = z.enum(["pause", "resume"]).parse(form.get("action"));
-  const result = await setManagedWhatsAppSuspension(getConnection(), session.user.id, businessId, action === "pause");
+  const action = z.enum(["pause", "resume"]).safeParse(form.get("action"));
+  if (!action.success) notFound();
+  const result = await setManagedWhatsAppSuspension(getConnection(), session.user.id, businessId, action.data === "pause");
   if (result === "denied" || result === "unavailable") notFound();
   returnToRegister(result, page, workspace);
 }
