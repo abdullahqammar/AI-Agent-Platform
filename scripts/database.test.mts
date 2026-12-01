@@ -410,6 +410,24 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal((await checkWhatsAppWorkerRoutes(client, [route])).invalidAssistantConfigurations, 0);
         await withTenant(request, permission, ({ tx }) => tx.update(schema.agentConfigurations).set({ settings: savedSettings })
           .where(eq(schema.agentConfigurations.agentId, ownAgent)));
+        const preflightLocked = Promise.withResolvers<void>();
+        const releasePreflight = Promise.withResolvers<void>();
+        const preflightLock = client.begin(async tx => {
+          await tx`lock table public.agent_configurations in access exclusive mode`;
+          preflightLocked.resolve();
+          await releasePreflight.promise;
+        });
+        try {
+          await Promise.race([preflightLocked.promise, preflightLock]);
+          await assert.rejects(Promise.race([
+            checkWhatsAppWorkerRoutes(client, [route]),
+            new Promise(resolve => setTimeout(resolve, 8000).unref()),
+          ]), { code: "55P03" });
+        } finally {
+          releasePreflight.resolve();
+          await preflightLock;
+        }
+        assert.equal((await checkWhatsAppWorkerRoutes(client, [route])).unmatched, 0);
         const locked = Promise.withResolvers<void>();
         const release = Promise.withResolvers<void>();
         const lock = client.begin(async tx => {

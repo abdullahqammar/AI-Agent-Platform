@@ -104,6 +104,7 @@ export async function checkWhatsAppWorkerRoutes(
   options: { checkCredentials?: boolean; checkGeneration?: boolean } = {},
 ) {
   const matched = await client.begin("read only", async tx => {
+    await tx`select set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
     const matches: { businessId: string; ref: string | null; generation: boolean; settings: unknown; managed: boolean }[] = [];
     for (const route of routes) {
       if (!route.agentId) continue;
