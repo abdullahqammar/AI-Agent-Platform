@@ -1,5 +1,5 @@
 import { readManagedWhatsAppAudit } from "../src/db/managed-whatsapp-audit.ts";
-import { readUncertainWhatsAppCosts } from "../src/db/whatsapp-cost-reconciliation.ts";
+import { readUncertainWhatsAppAttempts, readUncertainWhatsAppCosts } from "../src/db/whatsapp-cost-reconciliation.ts";
 import { readWhatsAppOperations } from "../src/db/whatsapp-operations.ts";
 import { purgeExpiredCustomerPreferences } from "../src/db/customer-preference-retention.ts";
 import { sealCredential } from "../src/lib/assistant/credential-vault.ts";
@@ -588,6 +588,12 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           values(${randomUUID()},${a},${subject},${actor})`;
         assert.equal(await readWhatsAppOperations(client, user, [a, b]), null);
         assert.deepEqual(await readWhatsAppOperations(client, actor, []), []);
+        assert.equal(await readUncertainWhatsAppAttempts(client, subject, a), null);
+        const costs = await readUncertainWhatsAppAttempts(client, actor, a);
+        assert.equal(costs?.attempts.length, 2);
+        assert.equal(costs?.attempts[0].occurred_at.slice(0, 10), "2025-01-02");
+        assert.equal(costs?.attempts[0].reserved_micros, "18");
+        assert.equal((await readUncertainWhatsAppAttempts(client, actor, b))?.attempts.length, 0);
         const [baseline] = (await readWhatsAppOperations(client, actor, [a]))!;
         await withTenant(request, permission, async ({ tx, membershipId }) => {
           const [thread] = await tx.select().from(schema.conversations).where(eq(schema.conversations.channelId, bound.id));

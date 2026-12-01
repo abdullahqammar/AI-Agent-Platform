@@ -1,0 +1,46 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { z } from "zod";
+import { getConnection } from "@/db/connection";
+import { readUncertainWhatsAppAttempts } from "@/db/whatsapp-cost-reconciliation";
+import { configuredRoutes } from "@/lib/whatsapp/delivery";
+import { verifiedSession } from "@/lib/workspace";
+
+type Props = PageProps<"/admin/whatsapp-usage/[workspaceId]">;
+
+const usd = new Intl.NumberFormat("en-US", {
+  style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6,
+});
+
+async function UnresolvedCosts({ params }: Props) {
+  const [{ workspaceId }, session] = await Promise.all([params, verifiedSession()]);
+  if (!session || !z.uuid().safeParse(workspaceId).success ||
+      !configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).some(route => route.businessId === workspaceId)) notFound();
+  const report = await readUncertainWhatsAppAttempts(getConnection(), session.user.id, workspaceId);
+  if (!report) notFound();
+
+  return <main className="assistant-studio">
+    <Link href="/admin/whatsapp-usage">WhatsApp AI usage</Link>
+    <h1>Unresolved AI attempts</h1>
+    <p>{report.name} · Oldest attempts first</p>
+    {report.hasMore && <p>Showing the oldest 50 attempts.</p>}
+    {report.attempts.length === 0 ? <p>No unresolved attempts.</p> : <ul className="whatsapp-received-list">
+      {report.attempts.map(attempt => <li key={attempt.reference}>
+        <strong>{attempt.model}</strong>
+        <time dateTime={attempt.occurred_at}>{attempt.occurred_at.replace("T", " ").replace("Z", " UTC")}</time>
+        <p>{attempt.reserved_micros === null
+          ? "No recorded reservation"
+          : `${usd.format(Number(attempt.reserved_micros) / 1_000_000)} reserved`}</p>
+        {attempt.price_version && <p>Rate version {attempt.price_version}</p>}
+        <details><summary>Attempt reference</summary><code>{attempt.reference}</code></details>
+      </li>)}
+    </ul>}
+  </main>;
+}
+
+export default function Page(props: Props) {
+  return <Suspense fallback={<p className="loading">Loading unresolved AI attempts…</p>}>
+    <UnresolvedCosts {...props} />
+  </Suspense>;
+}

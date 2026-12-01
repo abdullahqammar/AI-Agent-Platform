@@ -89,7 +89,7 @@ async function Usage() {
       <p>Uncertain attempts across all dates for configured WhatsApp workspaces. Reserved amounts are estimates held at execution time.</p>
       {report.unresolved.length === 0 ? <p>No unresolved attempts.</p> : <ul>
         {report.unresolved.map(row => <li key={row.workspaceId}>
-          <strong>{row.name}</strong>
+          <Link href={`/admin/whatsapp-usage/${row.workspaceId}`}>{row.name}</Link>
           <p>{row.uncertain_attempts} uncertain attempts · {usd(row.reserved_micros)} reserved</p>
           {row.oldest_attempt_date && <p>Oldest attempt {row.oldest_attempt_date} UTC</p>}
           {row.unpriced_attempts > 0 && <p>{row.unpriced_attempts} attempts without a recorded reservation.</p>}
