@@ -1,4 +1,5 @@
-const page = `<!doctype html>
+function renderPage(workshop: boolean) {
+  return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -32,6 +33,9 @@ const page = `<!doctype html>
     box-shadow: 0 0 2.5rem #ad8afb70; }
   .signal { position: absolute; width: .65rem; height: .65rem; border-radius: 50%; background: #e7daff; box-shadow: 0 0 1rem #c6a8ff; }
   .signal.one { left: 20%; top: 60%; } .signal.two { right: 19%; top: 39%; } .signal.three { right: 37%; bottom: 15%; }
+  .workshop { aspect-ratio: 1.4; background: #242040 url('/agentflow-repair-workshop.webp') center / cover no-repeat; }
+  .alternate { display: inline-block; margin: .5rem 0 0 .65rem; padding: .4rem .2rem; background: transparent; color: #e0d9ff; }
+  .alternate:hover { background: transparent; text-decoration: underline; }
   @media (max-width: 650px) {
     main { grid-template-columns: 1fr; gap: 1.5rem; }
     .visual { aspect-ratio: 1.6; } .brand { margin-bottom: 1.25rem; }
@@ -46,23 +50,28 @@ const page = `<!doctype html>
     <h1>AgentFlow is temporarily unavailable</h1>
     <p class="description">We couldn’t open your workspace right now. Please try again in a moment.</p>
     <a href="/">Try again</a>
+    <a class="alternate" href="${workshop ? "/unavailable" : "/unavailable?view=workshop"}">
+      ${workshop ? "Orbital illustration" : "Workshop illustration"}
+    </a>
   </div>
-  <div class="visual" aria-hidden="true">
+  ${workshop ? '<div class="visual workshop" aria-hidden="true"></div>' : `<div class="visual" aria-hidden="true">
     <div class="orbit"></div><div class="orbit"></div><div class="orbit"></div><div class="core"></div>
     <div class="signal one"></div><div class="signal two"></div><div class="signal three"></div>
-  </div>
+  </div>`}
 </main>
 </body>
 </html>`;
+}
 
-export function GET() {
-  return new Response(page, {
+export function GET(request: Request) {
+  const workshop = new URL(request.url).searchParams.get("view") === "workshop";
+  return new Response(renderPage(workshop), {
     status: 503,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
       "Retry-After": "60",
-      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+      "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
       "X-Content-Type-Options": "nosniff",
     },
   });
