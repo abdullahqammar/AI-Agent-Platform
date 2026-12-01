@@ -2,7 +2,7 @@ import { configuredRoutes, decodeWhatsAppWebhook } from "../src/lib/whatsapp/del
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { readWhatsappWebhookBody, whatsappChallenge, whatsappSignatureValid } from "../src/lib/whatsapp/webhook.ts";
+import { hasWhatsAppSignature, readWhatsappWebhookBody, whatsappChallenge, whatsappSignatureValid } from "../src/lib/whatsapp/webhook.ts";
 
 test("subscription handshake returns the exact challenge only for matching configuration", () => {
   const query = new URLSearchParams({
@@ -21,6 +21,9 @@ test("delivery signatures authenticate the exact raw bytes", () => {
   const secret = "synthetic-app-secret";
   const payload = Buffer.from('{ "object": "whatsapp_business_account" }');
   const signature = "sha256=" + createHmac("sha256", secret).update(payload).digest("hex");
+  assert.equal(hasWhatsAppSignature(signature), true);
+  assert.equal(hasWhatsAppSignature(null), false);
+  assert.equal(hasWhatsAppSignature("sha256=xyz"), false);
   assert.equal(whatsappSignatureValid(payload, signature, secret), true);
   assert.equal(whatsappSignatureValid(Buffer.from(payload.toString().trim().replaceAll(" ", "")), signature, secret), false);
   assert.equal(whatsappSignatureValid(payload, "sha256=xyz", secret), false);

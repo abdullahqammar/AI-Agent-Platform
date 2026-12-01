@@ -12,12 +12,16 @@ export function whatsappChallenge(query: URLSearchParams, verifyToken: string | 
   return equal(Buffer.from(token), Buffer.from(verifyToken)) ? challenge : null;
 }
 
+export function hasWhatsAppSignature(signature: string | null): signature is string {
+  return signature !== null && /^sha256=[0-9a-f]{64}$/.test(signature);
+}
+
 export function whatsappSignatureValid(
   body: Uint8Array,
   signature: string | null,
   appSecret: string | undefined,
 ): boolean {
-  if (!appSecret || !signature || !/^sha256=[0-9a-f]{64}$/.test(signature)) return false;
+  if (!appSecret || !hasWhatsAppSignature(signature)) return false;
   const expected = createHmac("sha256", appSecret).update(body).digest();
   return equal(Buffer.from(signature.slice(7), "hex"), expected);
 }
