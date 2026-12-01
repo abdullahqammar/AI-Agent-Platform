@@ -524,6 +524,8 @@ export const auditEvents = pgTable("audit_events", {
 }, (t) => [
   unique().on(t.businessId, t.id),
   index().on(t.businessId, t.createdAt),
+  index("audit_events_whatsapp_ai_hour_idx").on(t.businessId, t.createdAt)
+    .where(sql`${t.action} = 'whatsapp.automation.attempt'`),
   foreignKey({
     name: "audit_events_membership_tenant_fk",
     columns: [t.businessId, t.membershipId],

@@ -1,0 +1,1 @@
+CREATE INDEX "audit_events_whatsapp_ai_hour_idx" ON "audit_events" USING btree ("business_id","created_at") WHERE "audit_events"."action" = 'whatsapp.automation.attempt';

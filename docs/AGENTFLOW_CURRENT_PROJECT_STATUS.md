@@ -191,3 +191,10 @@ Migration 0029 indexes attempt history by workspace and creation time. The worke
 A disposable PostgreSQL 18.4 benchmark gave one synthetic workspace 20,000 attempts with 200 in the active UTC budget window. The restricted runtime role ran the same budget query before and after the index, with 12 measured warm runs and one discarded warmup in each condition. Median execution fell from 4.0305 ms to 0.764 ms and median shared buffer hits from 334 to 203. EXPLAIN ANALYZE switched from a sequential scan to an index range scan. Both queries returned 4,000 synthetic USD micros and no overrun. Local timings exclude production traffic, index build time and write overhead.
 
 The migration applied locally and a second run applied zero migrations. Plan the hosted index build through the approved deployment process because a standard CREATE INDEX can block writes during the build.
+
+
+## Hourly AI attempt limit performance
+
+Migration 0030 adds a partial index keyed by workspace and timestamp for AI-attempt audit events. The worker retains the same hourly window and reservation transaction.
+
+In disposable PostgreSQL 18.4, the restricted runtime role counted 100 AI attempts among 20,000 synthetic audit events in the hour. Across 12 warm measurements per condition, after one warmup each, median query execution fell from 1.5345 ms to 0.36 ms and shared buffer hits from 228 to 101. EXPLAIN ANALYZE switched from a sequential scan to the partial index. The count matched before and after. These are local SQL measurements. Hosted performance, index build time and write overhead remain unmeasured.
