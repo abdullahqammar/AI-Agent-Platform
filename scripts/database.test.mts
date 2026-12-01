@@ -518,6 +518,39 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           assert.equal(events.length, 1);
         });
 
+        const revoked = { ...event, id: "wamid.preference-revoked", sender: "1234567899" };
+        await storeWhatsAppDelivery(client, [revoked], [route]);
+        const removedDuringGeneration = await withTenant(request, permission, async ({ tx, membershipId }) => {
+          const [inbound] = await tx.select().from(schema.messages).where(eq(schema.messages.externalMessageId, revoked.id));
+          const [thread] = await tx.select().from(schema.conversations).where(eq(schema.conversations.id, inbound.conversationId));
+          const [preference] = await tx.insert(schema.whatsappCustomerPreferences).values({
+            businessId: a, customerId: thread.customerId, channelId: thread.channelId, agentId: ownAgent,
+            language: "ur", reviewedBy: membershipId, expiresAt: new Date(Date.now() + 60000),
+          }).returning();
+          return { inbound, preference };
+        });
+        const removedResult = await prepareWhatsAppReply(client, route, removedDuringGeneration.inbound.id, {
+          key: "synthetic",
+          send: (async (_, init) => {
+            const payload = JSON.parse(String(init?.body));
+            assert.equal(JSON.parse(payload.messages.at(-1).content).preferredReplyLanguage, "Urdu");
+            await withTenant(request, permission, ({ tx }) => tx.delete(schema.whatsappCustomerPreferences)
+              .where(eq(schema.whatsappCustomerPreferences.id, removedDuringGeneration.preference.id)));
+            return Response.json({
+              choices: [{ message: { content: JSON.stringify({ answer: "A synthetic answer.", handoff: false }) } }],
+              usage: { prompt_tokens: 20, completion_tokens: 5 },
+            });
+          }) as typeof fetch,
+        });
+        assert.deepEqual(removedResult, { state: "handoff" });
+        await withTenant(request, permission, async ({ tx }) => {
+          const sourceId = removedDuringGeneration.inbound.id;
+          const [attempt] = await tx.select().from(schema.whatsappAiAttempts).where(eq(schema.whatsappAiAttempts.sourceMessageId, sourceId));
+          assert.equal(attempt.estimatedCost, 1);
+          assert.equal((await tx.select().from(schema.whatsappOutbox)
+            .where(eq(schema.whatsappOutbox.sourceMessageId, sourceId))).length, 0);
+        });
+
         const invalidPolicy = { ...event, id: "wamid.invalid-managed-policy", sender: "1234567897" };
         await storeWhatsAppDelivery(client, [invalidPolicy], [route]);
         const [invalidSource] = await withTenant(request, permission, ({ tx }) =>

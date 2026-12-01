@@ -66,7 +66,7 @@ export async function prepareWhatsAppReply(
     const config = whatsappAssistantConfig(source.settings, workspace.managed);
     if (!config ||
         typeof source.body !== "string" || source.body.length > 3000) return handoff();
-    const [savedPreference] = await tx`select language from whatsapp_customer_preferences
+    const [savedPreference] = await tx<{ id: string; language: string }[]>`select id,language from whatsapp_customer_preferences
       where business_id=${route.businessId} and customer_id=${source.customer_id} and channel_id=${source.channel_id}
         and agent_id=${agentId} and expires_at>now()`;
     const language = preferenceRetentionDays() && savedPreference ? preferredLanguages().get(String(savedPreference.language)) : undefined;
@@ -95,7 +95,10 @@ export async function prepareWhatsAppReply(
         price_version,input_rate_micros_per_million,output_rate_micros_per_million,reserved_cost_micros)
       values(${route.businessId},${inboundId},${agentId},${config.model},'running',clock_timestamp()+interval '60 seconds',
         ${pricing.price.version},${pricing.price.inputRate},${pricing.price.outputRate},${reserve})`;
-    return { state: "claimed" as const, serviceEpoch: service.epoch, source, config, history: [...history].reverse(), language, price: pricing.price };
+    return {
+      state: "claimed" as const, serviceEpoch: service.epoch, source, config, history: [...history].reverse(),
+      language, preference: language ? savedPreference : undefined, price: pricing.price,
+    };
   });
   if (!key || !claim || claim.state !== "claimed") return claim;
 
@@ -129,13 +132,23 @@ export async function prepareWhatsAppReply(
     if (!attempt || !service || service.suspended || service.epoch !== claim.serviceEpoch ||
         !current || current.needs_human || current.closed_at ||
         current.automation_epoch !== source.automation_epoch) return;
-    if (reply?.handoff && current.active && current.current_version &&
+    let preferenceChanged = false;
+    if (claim.preference) {
+      const [currentPreference] = await tx`
+        select 1 from whatsapp_customer_preferences
+        where business_id=${route.businessId} and customer_id=${source.customer_id} and channel_id=${source.channel_id}
+          and agent_id=${agentId} and id=${claim.preference.id} and language=${claim.preference.language}
+          and expires_at>clock_timestamp() for share`;
+      preferenceChanged = !currentPreference || !preferenceRetentionDays() ||
+        preferredLanguages().get(claim.preference.language) !== claim.language;
+    }
+    if (!preferenceChanged && reply?.handoff && current.active && current.current_version &&
         current.access_generation === source.access_generation && current.latest === inboundId) {
       await tx`insert into assistant_learning_signals(business_id,source_message_id,kind)
         values(${route.businessId},${inboundId},'possible_knowledge_gap')
         on conflict(business_id,source_message_id,kind) do nothing`;
     }
-    if (!reply || reply.handoff || reply.answer.length > 3000) {
+    if (preferenceChanged || !reply || reply.handoff || reply.answer.length > 3000) {
       await tx`update conversations set needs_human=true,automation_epoch=automation_epoch+1 where id=${source.thread}`;
       await tx`insert into audit_events(business_id,action,target_id)
         values(${route.businessId},'whatsapp.automation.handoff',${source.thread})`;
