@@ -56,9 +56,11 @@ async function ManagedWorkspaces({ searchParams }: Props) {
         name: string;
         draft: { accountId: string; phoneNumberId: string } | null;
         suspended: boolean;
+        assistant_count: number;
+        published_count: number;
         channels: { phone: string; credential_ref_set: boolean; published_agent_ids: string[] }[];
       }[]>`
-        select b.name,b.whatsapp_setup as draft,b.whatsapp_suspended as suspended,
+        select b.name,b.whatsapp_setup as draft,b.whatsapp_suspended as suspended, stats.*,
           coalesce((
             select jsonb_agg(jsonb_build_object(
               'phone',ch.external_account_id,'credential_ref_set',ch.credential_ref is not null,
@@ -68,13 +70,19 @@ async function ManagedWorkspaces({ searchParams }: Props) {
             ))
             from channel_connections ch where ch.business_id=b.id and ch.provider='whatsapp'
           ),'[]'::jsonb) as channels
-        from businesses b where b.id=${businessId}`;
+        from businesses b
+        cross join lateral (
+          select count(*)::int as assistant_count,
+            count(*) filter (where active and published_version is not null)::int as published_count
+          from agents where business_id=b.id
+        ) stats where b.id=${businessId}`;
       const matched = (workspace?.channels ?? []).filter(channel => {
         const route = routeByPhone.get(channel.phone);
         return route?.businessId === businessId && route.agentId && channel.published_agent_ids.includes(route.agentId);
       });
       const draftRoute = workspace?.draft && routeByPhone.get(workspace.draft.phoneNumberId);
       rows.push({ businessId, createdDate: provision.created_date, name: workspace?.name ?? "Workspace unavailable",
+        assistantCount: workspace?.assistant_count ?? 0, publishedCount: workspace?.published_count ?? 0,
         available: Boolean(workspace), suspended: workspace?.suspended ?? false,
         hasDraft: Boolean(workspace?.draft), routeCount: matched.length,
         canRegister: Boolean(draftRoute?.businessId === businessId && draftRoute.agentId &&
@@ -133,6 +141,9 @@ async function ManagedWorkspaces({ searchParams }: Props) {
             <p>{workspace.routeCount > 0
               ? `${workspace.routeCount} configured routes with published assistants · ${workspace.credentialCount} credential references present`
               : workspace.hasDraft ? "WhatsApp setup draft saved · routing pending" : "WhatsApp setup pending"}</p>
+            {workspace.available && <p>
+              Assistants · {workspace.assistantCount} total · {workspace.publishedCount} enabled and published
+            </p>}
             {workspace.available && <WorkspaceEntitlements businessId={workspace.businessId} />}
             {workspace.available && (
               <form className="managed-service-control" action={changeManagedWhatsAppService.bind(null, workspace.businessId, page, requested.data)}>
