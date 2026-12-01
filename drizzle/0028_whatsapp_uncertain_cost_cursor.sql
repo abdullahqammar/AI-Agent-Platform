@@ -1,0 +1,1 @@
+CREATE INDEX "whatsapp_ai_uncertain_cost_cursor_idx" ON "whatsapp_ai_attempts" USING btree ("business_id","created_at","source_message_id") WHERE "whatsapp_ai_attempts"."state" = 'uncertain' and "whatsapp_ai_attempts"."estimated_cost_micros" is null;

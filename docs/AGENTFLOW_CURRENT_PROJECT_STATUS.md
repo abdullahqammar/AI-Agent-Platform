@@ -173,3 +173,12 @@ A loopback PostgreSQL 18.4 benchmark compared the two read paths under the restr
 | Median loop elapsed time | 14.65 ms | 11.47 ms |
 
 Read outputs matched after normalizing result containers. A single read-only PostgreSQL EXPLAIN ANALYZE sample for a workspace with a channel measured 0.041 ms and 0.056 ms for the old statements and 0.097 ms for the combined statement. These local timings describe the fixture and do not establish production latency or capacity. Chromium verified managed onboarding, route matching and channel registration on the optimized build.
+
+
+## Unresolved AI cost pagination performance
+
+Migration 0028 adds a partial B-tree index keyed by workspace, creation time and attempt ID for uncertain attempts without an estimate. It supports the review and export cursor while keeping other attempt states out of the index.
+
+On disposable PostgreSQL 18.4, one synthetic workspace held 20,000 attempts with 10,000 uncertain. The restricted runtime role read 51 rows after a cursor roughly three-quarters through the time range. Before and after each used 12 measured warm runs after one discarded warmup. Median database execution fell from 4.2565 ms to 0.136 ms. Median shared buffer hits fell from 314 to 5. EXPLAIN ANALYZE changed from sequential scan and sort to ordered index scan. This measured the local SQL query only. Production traffic, write overhead, and index build time remain unmeasured.
+
+The migration applied locally and a second run applied zero migrations. Schedule the index build through the approved deployment process because the standard CREATE INDEX may block writes during the build.
