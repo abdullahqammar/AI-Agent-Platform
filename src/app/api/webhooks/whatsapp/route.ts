@@ -1,6 +1,5 @@
 import { getConnection } from "@/db/connection";
-import { storeWhatsAppReceipts } from "@/db/whatsapp-receipts";
-import { storeWhatsAppDelivery } from "@/db/whatsapp-inbound";
+import { storeWhatsAppWebhook } from "@/db/whatsapp-webhook";
 import { configuredRoutes, decodeWhatsAppWebhook } from "@/lib/whatsapp/delivery";
 import { readWhatsappWebhookBody, whatsappChallenge, whatsappSignatureValid } from "@/lib/whatsapp/webhook";
 
@@ -27,8 +26,7 @@ export async function POST(request: Request) {
   if (events.length === 0 && receipts.length === 0) return new Response(null, { status: 200, headers });
   try {
     const routes = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES);
-    if (events.length) await storeWhatsAppDelivery(getConnection(), events, routes);
-    if (receipts.length) await storeWhatsAppReceipts(getConnection(), receipts, routes);
+    await storeWhatsAppWebhook(getConnection(), delivery, routes);
     return new Response(null, { status: 200, headers });
   } catch {
     return new Response(null, { status: 503, headers });

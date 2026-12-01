@@ -16,6 +16,7 @@ import { setManagedWhatsAppSuspension } from "../src/db/managed-whatsapp-service
 import { checkWhatsAppWorkerRoutes, runWhatsAppCycle } from "../src/db/whatsapp-worker.ts";
 import { prepareWhatsAppReply } from "../src/db/whatsapp-automation.ts";
 import { businessTemplate } from "../src/lib/assistant/config.ts";
+import { storeWhatsAppWebhook } from "../src/db/whatsapp-webhook.ts";
 import { storeWhatsAppReceipts } from "../src/db/whatsapp-receipts.ts";
 import { dispatchWhatsAppReply } from "../src/db/whatsapp-outbound.ts";
 import { storeWhatsAppDelivery } from "../src/db/whatsapp-inbound.ts";
@@ -276,6 +277,23 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           state: "failed", occurredAt: new Date(receipt.occurredAt.getTime() - 1000) },
         { ...receipt, state: "failed" },
       ], [route]);
+      const mixed = { events: [{ ...route, id: "wamid.mixed-inbound", sender: "1234567802",
+        body: "Synthetic mixed batch", occurredAt: new Date() }],
+        receipts: [{ ...receipt, state: "read" as const }] };
+      await assert.rejects(storeWhatsAppWebhook(client, { ...mixed, receipts: [
+        ...mixed.receipts, { ...receipt, occurredAt: new Date(NaN) },
+      ] }, [route]), /Invalid time value/);
+      const mixedStored = () => withTenant(request, permission, async ({ tx }) => {
+        const incoming = await tx.select().from(schema.whatsappInboundEvents)
+          .where(eq(schema.whatsappInboundEvents.providerMessageId, mixed.events[0].id));
+        const read = await tx.select().from(schema.messageDeliveryEvents)
+          .where(eq(schema.messageDeliveryEvents.status, "read"));
+        return [incoming.length, read.length];
+      });
+      assert.deepEqual(await mixedStored(), [0, 0]);
+      await storeWhatsAppWebhook(client, mixed, [route]);
+      await storeWhatsAppWebhook(client, mixed, [route]);
+      assert.deepEqual(await mixedStored(), [1, 1]);
     });
 
     await t.test("opt-in Customer AI confines context and queues a single reply per source", async () => {
