@@ -18,12 +18,15 @@ async function Review({ params, searchParams }: Props) {
   const pageLink = (target: number, filter = status) => `?status=${filter}&page=${target}`;
   const rows = await asAssistantManager(businessId, ({ tx }) => tx.execute<{
     id: string; thread: string; agent_id: string; assistant: string; excerpt: string | null; review: string;
+    reviewed_at: string | null; reviewer: string | null;
   }>(sql`
-    select s.id,c.id as thread,a.id as agent_id,a.name as assistant,left(m.body,240) as excerpt,s.review
+    select s.id,c.id as thread,a.id as agent_id,a.name as assistant,left(m.body,240) as excerpt,s.review,
+      to_char(s.reviewed_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as reviewed_at,r.display_name as reviewer
     from assistant_learning_signals s
     join messages m on m.business_id=s.business_id and m.id=s.source_message_id
     join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
     join agents a on a.business_id=c.business_id and a.id=c.agent_id
+    left join business_memberships r on r.business_id=s.business_id and r.id=s.reviewed_by
     where s.business_id=${businessId} and s.review=${status}
     order by s.created_at desc,s.id desc limit ${pageSize + 1} offset ${(page - 1) * pageSize}`)).catch((error: unknown) => {
     if (error instanceof TenantAccessDenied) notFound();
@@ -34,6 +37,7 @@ async function Review({ params, searchParams }: Props) {
     <Link href={base + "/knowledge"}>Business Connect</Link>
     <h1>Knowledge review</h1>
     <p>Review questions flagged when an assistant requested staff help. Confirming a gap leaves your published knowledge unchanged.</p>
+    {query.result === "stale" && <p role="alert">This item changed after you opened it. Review the current item before submitting again.</p>}
     <nav aria-label="Review status">
       {(Object.keys(states) as (keyof typeof states)[]).map(filter => <p key={filter}>
         <Link href={pageLink(1, filter)} aria-current={filter === status ? "page" : undefined}>{states[filter]}</Link>
@@ -43,9 +47,13 @@ async function Review({ params, searchParams }: Props) {
     {rows.slice(0, pageSize).map(row => <section key={row.id} aria-label={`Review item for ${row.assistant}`}>
       <h2>{row.assistant}</h2>
       <p>{row.review === "pending" ? "Needs review" : row.review === "confirmed" ? "Gap confirmed" : "Dismissed"}</p>
+      {row.reviewed_at && <p>
+        Last review by {row.reviewer ?? "a workspace team member"} ·{" "}
+        <time dateTime={row.reviewed_at}>{row.reviewed_at.slice(0, 19).replace("T", " ")} UTC</time>
+      </p>}
       {row.excerpt && <blockquote className="learning-excerpt">{row.excerpt}</blockquote>}
       <Link href={`${base}/assistant?agent=${row.agent_id}&thread=${row.thread}`}>Open source conversation</Link>
-      <form action={reviewLearningSignal.bind(null, businessId, row.id, row.review)}>
+      <form action={reviewLearningSignal.bind(null, businessId, row.id, row.review, row.reviewed_at, page)}>
         {row.review === "pending" ? <>
           <button name="review" value="confirmed">Confirm knowledge gap</button>
           <button name="review" value="dismissed">Dismiss</button>
