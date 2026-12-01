@@ -20,27 +20,6 @@ const envelope = z.object({
 const routing = z.array(z.object({ accountId: metaId, phoneNumberId: metaId, businessId: z.uuid(), agentId: z.uuid().optional(), automaticReplies: z.boolean().optional() }));
 export type WhatsAppRoute = z.infer<typeof routing>[number];
 
-export function decodeDelivery(body: Uint8Array) {
-  try {
-    const events = [];
-    for (const entry of envelope.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body))).entry) {
-      for (const { field, value } of entry.changes) {
-        if (field !== "messages") continue;
-        for (const message of value.messages ?? []) {
-          if (message.type !== "text") continue;
-          const { phone_number_id } = z.object({ phone_number_id: metaId }).parse(value.metadata);
-          const text = textMessage.parse(message);
-          events.push({ accountId: entry.id, phoneNumberId: phone_number_id, id: text.id,
-            sender: text.from, body: text.text.body, occurredAt: new Date(Number(text.timestamp) * 1000) });
-        }
-      }
-    }
-    return events;
-  } catch {
-    return null;
-  }
-}
-
 const receiptSchema = z.object({
   id: z.string().min(1).max(255),
   status: z.enum(["sent", "delivered", "read", "failed"]),
@@ -49,27 +28,39 @@ const receiptSchema = z.object({
   biz_opaque_callback_data: z.string().optional(),
 });
 
-export function decodeReceipts(body: Uint8Array) {
+const metadataSchema = z.object({ phone_number_id: metaId });
+const opaqueReference = z.uuid();
+
+export function decodeWhatsAppWebhook(body: Uint8Array) {
   try {
+    const events = [];
     const receipts = [];
     const delivery = envelope.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)));
     for (const entry of delivery.entry) {
       for (const { field, value } of entry.changes) {
         if (field !== "messages") continue;
+        let phoneNumberId: string | undefined;
+        for (const message of value.messages ?? []) {
+          if (message.type !== "text") continue;
+          phoneNumberId ??= metadataSchema.parse(value.metadata).phone_number_id;
+          const text = textMessage.parse(message);
+          events.push({ accountId: entry.id, phoneNumberId, id: text.id,
+            sender: text.from, body: text.text.body, occurredAt: new Date(Number(text.timestamp) * 1000) });
+        }
         for (const status of value.statuses ?? []) {
           const receipt = receiptSchema.safeParse(status);
           if (!receipt.success) continue;
-          const { phone_number_id } = z.object({ phone_number_id: metaId }).parse(value.metadata);
+          phoneNumberId ??= metadataSchema.parse(value.metadata).phone_number_id;
           const data = receipt.data;
           receipts.push({
-            accountId: entry.id, phoneNumberId: phone_number_id, providerMessageId: data.id,
-            messageId: z.uuid().safeParse(data.biz_opaque_callback_data).data,
+            accountId: entry.id, phoneNumberId, providerMessageId: data.id,
+            messageId: opaqueReference.safeParse(data.biz_opaque_callback_data).data,
             recipient: data.recipient_id, state: data.status, occurredAt: new Date(Number(data.timestamp) * 1000),
           });
         }
       }
     }
-    return receipts;
+    return { events, receipts };
   } catch {
     return null;
   }

@@ -198,3 +198,9 @@ The migration applied locally and a second run applied zero migrations. Plan the
 Migration 0030 adds a partial index keyed by workspace and timestamp for AI-attempt audit events. The worker retains the same hourly window and reservation transaction.
 
 In disposable PostgreSQL 18.4, the restricted runtime role counted 100 AI attempts among 20,000 synthetic audit events in the hour. Across 12 warm measurements per condition, after one warmup each, median query execution fell from 1.5345 ms to 0.36 ms and shared buffer hits from 228 to 101. EXPLAIN ANALYZE switched from a sequential scan to the partial index. The count matched before and after. These are local SQL measurements. Hosted performance, index build time and write overhead remain unmeasured.
+
+## WhatsApp webhook decoding performance
+
+Decode authenticated deliveries and receipts together. The endpoint verifies HMAC over the raw, capped body before parsing. The decoder validates the shared envelope once and parses route metadata only when it encounters a supported event in that change.
+
+On Node 24.22.3, 60 paired runs per fixture alternated order after 15 warmup pairs. Each measured run averaged 10 decodes. The 445-byte fixture with one text and one receipt took a median of 0.071 ms before and 0.011 ms after. A 69,451-byte fixture with 250 texts and 250 receipts in one change took 8.091 ms before and 0.501 ms after. Decoded outputs matched in both fixtures. These local measurements cover parsing and validation; they exclude signature verification, HTTP and storage. The local production endpoint verified HTTP 200, 400, 401 and 413 using synthetic data.

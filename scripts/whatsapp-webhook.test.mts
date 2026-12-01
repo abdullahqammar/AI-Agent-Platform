@@ -1,4 +1,4 @@
-import { configuredRoutes, decodeDelivery, decodeReceipts } from "../src/lib/whatsapp/delivery.ts";
+import { configuredRoutes, decodeWhatsAppWebhook } from "../src/lib/whatsapp/delivery.ts";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
@@ -44,12 +44,12 @@ test("delivery decoding keeps text messages and rejects malformed payloads", () 
         timestamp: "1700000000", text: { body: "Hello" } }],
     } }] }],
   };
-  assert.deepEqual(decodeDelivery(Buffer.from(JSON.stringify(payload))), [{
+  assert.deepEqual(decodeWhatsAppWebhook(Buffer.from(JSON.stringify(payload)))?.events, [{
     accountId: "12345", phoneNumberId: "98765", id: "wamid.test", sender: "1234567890",
     body: "Hello", occurredAt: new Date(1700000000000),
   }]);
-  assert.equal(decodeDelivery(Buffer.from("{}")), null);
-  assert.deepEqual(decodeDelivery(Buffer.from(JSON.stringify({ ...payload, entry: [] }))), []);
+  assert.equal(decodeWhatsAppWebhook(Buffer.from("{}")), null);
+  assert.deepEqual(decodeWhatsAppWebhook(Buffer.from(JSON.stringify({ ...payload, entry: [] })))?.events, []);
   const route = { accountId: "12345", phoneNumberId: "98765", businessId: "73179cd5-eaf8-4cea-8f22-5cfa1742d201" };
   assert.deepEqual(configuredRoutes(JSON.stringify([route])), [route]);
   assert.deepEqual(configuredRoutes(JSON.stringify([route, route])), []);
@@ -62,9 +62,25 @@ test("receipt decoding supports optional opaque correlation without requiring it
     object: "whatsapp_business_account", entry: [{ id: "12345", changes: [{ field: "messages",
       value: { metadata: { phone_number_id: "98765" }, statuses: [value] } }] }],
   }));
-  assert.equal(decodeReceipts(wrapped(status))?.[0].messageId, undefined);
-  assert.equal(decodeReceipts(wrapped(status))?.[0].state, "read");
+  assert.equal(decodeWhatsAppWebhook(wrapped(status))?.receipts[0].messageId, undefined);
+  assert.equal(decodeWhatsAppWebhook(wrapped(status))?.receipts[0].state, "read");
   const messageId = "73179cd5-eaf8-4ce0-8f22-5cfa1742d201";
-  assert.equal(decodeReceipts(wrapped({ ...status, biz_opaque_callback_data: messageId }))?.[0].messageId, messageId);
-  assert.deepEqual(decodeReceipts(wrapped({ ...status, status: "future-status" })), []);
+  assert.equal(decodeWhatsAppWebhook(wrapped({ ...status, biz_opaque_callback_data: messageId }))?.receipts[0].messageId, messageId);
+  assert.deepEqual(decodeWhatsAppWebhook(wrapped({ ...status, status: "future-status" }))?.receipts, []);
+});
+
+test("a mixed webhook returns messages and receipts together and rejects invalid route metadata", () => {
+  const payload = {
+    object: "whatsapp_business_account",
+    entry: [{ id: "12345", changes: [{ field: "messages", value: {
+      metadata: { phone_number_id: "98765" },
+      messages: [{ type: "text", id: "wamid.inbound", from: "1234567890", timestamp: "1700000000", text: { body: "Hello" } }],
+      statuses: [{ id: "wamid.outbound", status: "delivered", recipient_id: "1234567890", timestamp: "1700000000" }],
+    } }] }],
+  };
+  const decoded = decodeWhatsAppWebhook(Buffer.from(JSON.stringify(payload)));
+  assert.equal(decoded?.events[0].id, "wamid.inbound");
+  assert.equal(decoded?.receipts[0].providerMessageId, "wamid.outbound");
+  payload.entry[0].changes[0].value.metadata.phone_number_id = "invalid";
+  assert.equal(decodeWhatsAppWebhook(Buffer.from(JSON.stringify(payload))), null);
 });

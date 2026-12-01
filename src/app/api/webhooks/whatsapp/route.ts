@@ -1,7 +1,7 @@
 import { getConnection } from "@/db/connection";
 import { storeWhatsAppReceipts } from "@/db/whatsapp-receipts";
 import { storeWhatsAppDelivery } from "@/db/whatsapp-inbound";
-import { configuredRoutes, decodeDelivery, decodeReceipts } from "@/lib/whatsapp/delivery";
+import { configuredRoutes, decodeWhatsAppWebhook } from "@/lib/whatsapp/delivery";
 import { readWhatsappWebhookBody, whatsappChallenge, whatsappSignatureValid } from "@/lib/whatsapp/webhook";
 
 const headers = { "Cache-Control": "no-store" };
@@ -21,9 +21,9 @@ export async function POST(request: Request) {
   if (!whatsappSignatureValid(body, request.headers.get("x-hub-signature-256"), secret)) {
     return new Response(null, { status: 401, headers });
   }
-  const events = decodeDelivery(body);
-  const receipts = decodeReceipts(body);
-  if (!events || !receipts) return new Response(null, { status: 400, headers });
+  const delivery = decodeWhatsAppWebhook(body);
+  if (!delivery) return new Response(null, { status: 400, headers });
+  const { events, receipts } = delivery;
   if (events.length === 0 && receipts.length === 0) return new Response(null, { status: 200, headers });
   try {
     const routes = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES);

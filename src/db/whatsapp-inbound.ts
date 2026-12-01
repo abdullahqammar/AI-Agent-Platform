@@ -3,9 +3,9 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import type { createConnection } from "./connection.ts";
 import { agentChannels, agentConfigurations, agents, channelConnections, conversations, customerIdentities, customers, messages, whatsappInboundEvents } from "./schema.ts";
 import { whatsappAutomationEnabled } from "../lib/whatsapp/automation.ts";
-import type { decodeDelivery, WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
+import type { decodeWhatsAppWebhook, WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
 
-type Event = NonNullable<ReturnType<typeof decodeDelivery>>[number];
+type Event = NonNullable<ReturnType<typeof decodeWhatsAppWebhook>>["events"][number];
 
 export async function storeWhatsAppDelivery(
   connection: ReturnType<typeof createConnection>,

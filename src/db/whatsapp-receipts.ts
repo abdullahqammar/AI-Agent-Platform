@@ -1,7 +1,7 @@
 import type { createConnection } from "./connection.ts";
-import type { decodeReceipts, WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
+import type { decodeWhatsAppWebhook, WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
 
-type Receipt = NonNullable<ReturnType<typeof decodeReceipts>>[number];
+type Receipt = NonNullable<ReturnType<typeof decodeWhatsAppWebhook>>["receipts"][number];
 
 export async function storeWhatsAppReceipts(client: ReturnType<typeof createConnection>, receipts: Receipt[], routes: WhatsAppRoute[]) {
   const byPhone = new Map(routes.map(route => [route.phoneNumberId, route]));
