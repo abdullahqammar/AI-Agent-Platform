@@ -42,7 +42,7 @@ export async function changeWhatsAppMode(business: string, agent: string, thread
     } else {
       if (current.needs_human) return "changed";
       await tx.execute(sql`update conversations set needs_human=true,automation_epoch=automation_epoch+1 where id=${thread}`);
-      await tx.execute(sql`update whatsapp_outbox o set state='blocked' from messages m
+      await tx.execute(sql`update whatsapp_outbox o set state='blocked',preference_id=null,preference_expires_at=null from messages m
         where m.business_id=o.business_id and m.id=o.message_id and m.conversation_id=${thread}
           and o.business_id=${business} and o.source_message_id is not null and o.state='queued'`);
       await tx.execute(sql`insert into conversation_assignments(business_id,conversation_id,membership_id)

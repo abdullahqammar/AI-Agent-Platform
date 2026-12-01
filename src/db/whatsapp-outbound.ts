@@ -63,7 +63,8 @@ export async function dispatchWhatsAppReply(
     if (!row) return;
     const ready = row.eligible && row.credential_ref && row.body;
     // Claim before I/O. A crash after the claim leaves an uncertain job, which is never auto-replayed.
-    await tx`update whatsapp_outbox set state=${ready ? "uncertain" : "blocked"} where message_id=${messageId}`;
+    if (ready) await tx`update whatsapp_outbox set state='uncertain' where message_id=${messageId}`;
+    else await tx`update whatsapp_outbox set state='blocked',preference_id=null,preference_expires_at=null where message_id=${messageId}`;
     if (ready) return {
       epoch: service.epoch, body: String(row.body), credentialRef: String(row.credential_ref),
       recipient: row.recipient, personalized: row.personalized, automationEpoch: row.automation_epoch,

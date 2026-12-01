@@ -26,7 +26,7 @@ export async function setManagedWhatsAppSuspension(
       where id=${businessId} and whatsapp_suspended is distinct from ${suspended} returning id`;
     if (!updated) return "unchanged";
     if (suspended) {
-      await tx`update whatsapp_outbox set state='blocked' where business_id=${businessId} and state='queued'`;
+      await tx`update whatsapp_outbox set state='blocked',preference_id=null,preference_expires_at=null where business_id=${businessId} and state='queued'`;
     }
     await tx`insert into managed_workspace_service_events(business_id,actor_subject,suspended)
       values(${businessId},${actor},${suspended})`;

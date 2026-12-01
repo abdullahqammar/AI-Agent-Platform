@@ -658,6 +658,10 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         await withTenant(request, permission, async ({ tx }) => {
           const [thread] = await tx.select().from(schema.conversations)
             .where(eq(schema.conversations.id, queuedWithPreference.inbound.conversationId));
+          const [closedJob] = await tx.select().from(schema.whatsappOutbox)
+            .where(eq(schema.whatsappOutbox.messageId, personalized.messageId));
+          assert.equal(closedJob.preferenceId, null);
+          assert.equal(closedJob.preferenceExpiresAt, null);
           assert.equal(thread.needsHuman, true);
         });
 

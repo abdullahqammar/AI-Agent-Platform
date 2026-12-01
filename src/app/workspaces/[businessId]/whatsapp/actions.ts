@@ -57,7 +57,7 @@ export async function saveWhatsAppCredential(businessId: string, channelId: stri
       on conflict(channel_id) do update set encrypted_key=excluded.encrypted_key,key_version=excluded.key_version
       where whatsapp_channel_credentials.encrypted_key is distinct from excluded.encrypted_key returning channel_id`);
     if (action === "revoke") {
-      await tx.execute(sql`update whatsapp_outbox o set state='blocked' from messages m
+      await tx.execute(sql`update whatsapp_outbox o set state='blocked',preference_id=null,preference_expires_at=null from messages m
         where m.business_id=o.business_id and m.id=o.message_id and m.channel_id=${channelId}
           and o.business_id=${businessId} and o.state='queued'`);
     }

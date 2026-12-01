@@ -39,7 +39,7 @@ export async function writeWhatsAppReceipts(
     if (!message) continue;
     if (!message.external_message_id) {
       await tx.execute(sql`update messages set external_message_id=${receipt.providerMessageId} where id=${message.id}`);
-      await tx.execute(sql`update whatsapp_outbox set state='accepted' where message_id=${message.id}`);
+      await tx.execute(sql`update whatsapp_outbox set state='accepted',preference_id=null,preference_expires_at=null where message_id=${message.id}`);
     }
     const key = `meta:${receipt.state}:${receipt.occurredAt.toISOString()}`;
     await tx.execute(sql`insert into message_delivery_events(business_id,message_id,status,occurred_at,provider_event_id)
