@@ -1,6 +1,6 @@
 # AgentFlow
 
-AgentFlow is a configurable business-assistant workspace built with Next.js App Router, Better Auth, Drizzle and PostgreSQL. The current milestone provides registration, login, first-business onboarding, owner authorization and an authenticated workspace.
+AgentFlow is a configurable business-assistant workspace built with Next.js App Router, Better Auth, Drizzle and PostgreSQL. Its first commercial product is a managed WhatsApp AI chatbot for businesses with isolated workspaces, shared business knowledge and a staff inbox.
 
 ## Local setup
 
@@ -44,6 +44,8 @@ Generate schema changes with `npm run db:generate -- --name=<change>`. Review SQ
 
 See [database architecture](docs/database.md) for identity mapping, the onboarding transaction, permission definitions, RLS boundaries, migration behavior and production preparation.
 
-The current UI contains Overview and clearly unavailable navigation for upcoming modules. Agent management, WhatsApp connections, inbox workflows and business editing are future milestones.
+The local workspace supports assistant configuration and publishing, Business Connect facts and catalogues, WhatsApp setup and credential management, and a staff inbox for takeover and replies. Super Admin supports managed onboarding, WhatsApp operations and AI budget visibility. Local tests use synthetic WhatsApp and AI provider responses.
+
+The launch register tracks remaining implementation and verification for managed subscriptions and billing, hosted worker operation, security and recovery, and live provider acceptance. [Master completion register](docs/AGENTFLOW_MASTER_COMPLETION_REGISTER.md) · [WhatsApp acceptance runbook](docs/AGENTFLOW_WHATSAPP_ACCEPTANCE.md)
 
 Production preparation requires HTTPS, production-specific database access configuration, separate migration/runtime roles, shared rate-limit storage for multiple instances, email and account recovery configuration, an account lifecycle policy, and backup/restore procedures. The local environment is the only configured database target.
