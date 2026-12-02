@@ -47,6 +47,7 @@ async function Review({ params, searchParams }: Props) {
     <Link href={base + "/knowledge"}>Business Connect</Link>
     <h1>Knowledge review</h1>
     <p>Review questions flagged when an assistant requested staff help. Confirming a gap leaves your published knowledge unchanged.</p>
+    {query.result === "invalid" && <p role="alert">Choose an available review action and try again.</p>}
     {query.result === "stale" && <p role="alert">This item changed after you opened it. Review the current item before submitting again.</p>}
     <nav aria-label="Review status">
       {(Object.keys(states) as (keyof typeof states)[]).map(filter => <p key={filter}>
