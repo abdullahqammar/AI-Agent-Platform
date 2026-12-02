@@ -20,25 +20,32 @@ async function Review({ params, searchParams }: Props) {
     id: string; thread: string; agent_id: string; assistant: string; excerpt: string | null; review: string;
     reviewed_at: string | null; reviewer: string | null; faq_key: string | null;
   }>(sql`
-    select s.id,c.id as thread,a.id as agent_id,a.name as assistant,left(m.body,240) as excerpt,s.review,
-      to_char(s.reviewed_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as reviewed_at,r.display_name as reviewer,faq.library_key as faq_key
-    from assistant_learning_signals s
-    join messages m on m.business_id=s.business_id and m.id=s.source_message_id
-    join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
-    join agents a on a.business_id=c.business_id and a.id=c.agent_id
-    left join business_memberships r on r.business_id=s.business_id and r.id=s.reviewed_by
-    left join lateral (
-      select root.library_key from knowledge_documents root
-      where root.business_id=s.business_id and root.source_ref='workspace-faq:gap:' || s.id::text
-        and root.revision=1 and exists (
-          select 1 from knowledge_documents revision
-          where revision.business_id=root.business_id and revision.library_key=root.library_key
-            and revision.revision>root.retired_through
-        )
-      order by root.created_at desc,root.id desc limit 1
-    ) faq on true
-    where s.business_id=${businessId} and s.review=${status}
-    order by s.created_at desc,s.id desc limit ${pageSize + 1} offset ${(page - 1) * pageSize}`)).catch((error: unknown) => {
+    with review_page as materialized (
+      select s.id,s.business_id,s.created_at,c.id as thread,a.id as agent_id,a.name as assistant,
+        left(m.body,240) as excerpt,s.review,
+        to_char(s.reviewed_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as reviewed_at,
+        r.display_name as reviewer
+      from assistant_learning_signals s
+      join messages m on m.business_id=s.business_id and m.id=s.source_message_id
+      join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
+      join agents a on a.business_id=c.business_id and a.id=c.agent_id
+      left join business_memberships r on r.business_id=s.business_id and r.id=s.reviewed_by
+      where s.business_id=${businessId} and s.review=${status}
+      order by s.created_at desc,s.id desc limit ${pageSize + 1} offset ${(page - 1) * pageSize}
+    ), linked_faqs as (
+      select distinct on (s.id) s.id,root.library_key
+      from review_page s join knowledge_documents root
+        on root.business_id=s.business_id and root.source_ref='workspace-faq:gap:' || s.id::text
+      where root.business_id=${businessId} and root.revision=1 and exists (
+        select 1 from knowledge_documents revision
+        where revision.business_id=root.business_id and revision.library_key=root.library_key
+          and revision.revision>root.retired_through
+      )
+      order by s.id,root.created_at desc,root.id desc
+    )
+    select s.*,faq.library_key as faq_key from review_page s
+    left join linked_faqs faq on faq.id=s.id
+    order by s.created_at desc,s.id desc`)).catch((error: unknown) => {
     if (error instanceof TenantAccessDenied) notFound();
     throw error;
   });
