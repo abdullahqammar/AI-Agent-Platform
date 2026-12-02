@@ -860,7 +860,10 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.ok(costs);
         const cursor = parseWhatsAppCostCursor(`${costs.attempts[0].occurred_at}_${costs.attempts[0].reference}`);
         assert.ok(cursor);
-        assert.deepEqual((await readUncertainWhatsAppAttempts(client, actor, a, false, cursor))?.attempts, costs.attempts.slice(1));
+        const nextCosts = await readUncertainWhatsAppAttempts(client, actor, a, false, cursor);
+        assert.deepEqual(nextCosts?.attempts, costs.attempts.slice(1));
+        assert.deepEqual(nextCosts?.summary, costs.summary);
+        assert.equal(costs.summary.uncertain_attempts, 2);
         assert.equal(parseWhatsAppCostCursor("invalid"), null);
         assert.equal(await readUncertainWhatsAppAttempts(client, actor, b, false), null);
         assert.equal((await readUncertainWhatsAppAttempts(client, actor, b, true))?.attempts.length, 0);

@@ -34,7 +34,7 @@ export function readUncertainWhatsAppAttempts(
   routeConfigured: boolean,
   cursor?: z.infer<typeof costCursor>,
 ) {
-  return client.begin("read only", async tx => {
+  return client.begin("isolation level repeatable read read only", async tx => {
     const [admin] = await tx`select 1 from platform_admins where user_id=${userId}`;
     if (!admin) return null;
     await tx`select set_config('agentflow.business_id', ${workspaceId}, true)`;
@@ -42,6 +42,7 @@ export function readUncertainWhatsAppAttempts(
       select name from businesses where id=${workspaceId} and
         (${routeConfigured} or exists(select 1 from managed_workspace_provisions where business_id=${workspaceId}))`;
     if (!workspace) return null;
+    const summary = await readUncertainWhatsAppCosts(tx, workspaceId);
     const attempts = await tx<{
       reference: string; model: string; price_version: string | null; reserved_micros: string | null; occurred_at: string; provider_request_id: string | null;
     }[]>`
@@ -53,6 +54,6 @@ export function readUncertainWhatsAppAttempts(
       order by created_at,source_message_id limit 51`;
     const lastShown = attempts[49];
     const nextCursor = attempts.length > 50 ? `${lastShown.occurred_at}_${lastShown.reference}` : null;
-    return { name: workspace.name, attempts: attempts.slice(0, 50), hasMore: nextCursor !== null, nextCursor };
+    return { name: workspace.name, summary, attempts: attempts.slice(0, 50), hasMore: nextCursor !== null, nextCursor };
   });
 }
