@@ -918,6 +918,30 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
             assert.deepEqual(await tx.select().from(schema.whatsappOutbox)
               .where(eq(schema.whatsappOutbox.sourceMessageId, interruptedSource.id)), []);
           });
+          const pending = { ...event, id: "wamid.policy-before", sender: "1234567832" };
+          await storeWhatsAppDelivery(client, [pending], [route]);
+          const [originalThread] = await withTenant(request, permission, ({ tx }) =>
+            tx.select({ id: schema.conversations.id, needsHuman: schema.conversations.needsHuman,
+              epoch: schema.conversations.automationEpoch }).from(schema.conversations)
+              .innerJoin(schema.messages, eq(schema.messages.conversationId, schema.conversations.id))
+              .where(eq(schema.messages.externalMessageId, pending.id)));
+          assert.equal(originalThread.needsHuman, false);
+          const followUp = { ...pending, id: "wamid.policy-after" };
+          delete process.env.AGENTFLOW_WORKSPACE_FEATURE_PREFERENCES;
+          try {
+            await storeWhatsAppDelivery(client, [followUp, followUp, { ...pending, id: "wamid.policy-new", sender: "1234567833" }], [route]);
+          } finally {
+            process.env.AGENTFLOW_WORKSPACE_FEATURE_PREFERENCES = controls.AGENTFLOW_WORKSPACE_FEATURE_PREFERENCES;
+          }
+          await withTenant(request, permission, async ({ tx }) => {
+            const [existing] = await tx.select().from(schema.conversations).where(eq(schema.conversations.id, originalThread.id));
+            assert.equal(existing.needsHuman, true);
+            assert.equal(existing.automationEpoch, originalThread.epoch + 1);
+            const [newThread] = await tx.select({ needsHuman: schema.conversations.needsHuman })
+              .from(schema.conversations).innerJoin(schema.messages, eq(schema.messages.conversationId, schema.conversations.id))
+              .where(eq(schema.messages.externalMessageId, "wamid.policy-new"));
+            assert.equal(newThread.needsHuman, true);
+          });
         } finally {
           if (previousModel === undefined) delete process.env.AGENTFLOW_MANAGED_AI_MODEL;
           else process.env.AGENTFLOW_MANAGED_AI_MODEL = previousModel;

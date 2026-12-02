@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { createConnection } from "./connection.ts";
-import { agentChannels, agentConfigurations, agents, channelConnections, conversations, customerIdentities, customers, messages, whatsappInboundEvents } from "./schema.ts";
+import { agentChannels, agentConfigurations, agents, auditEvents, channelConnections, conversations, customerIdentities, customers, messages, whatsappInboundEvents } from "./schema.ts";
 import { whatsappAutomationEnabled } from "../lib/whatsapp/automation.ts";
 import type { decodeWhatsAppWebhook, WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
 
@@ -23,6 +23,7 @@ export async function writeWhatsAppDelivery(
   byPhone: ReadonlyMap<string, WhatsAppRoute>,
 ) {
   const lockedChannels = new Map<string, string>();
+  const automationByPhone = new Map<string, boolean>();
   let scopedBusinessId: string | undefined;
   for (const event of events) {
     const route = byPhone.get(event.phoneNumberId);
@@ -70,14 +71,25 @@ export async function writeWhatsAppDelivery(
       customerId = customer.id;
       await tx.insert(customerIdentities).values({ ...scope, customerId, externalCustomerId: event.sender });
     }
-    const [open] = await tx.select({ id: conversations.id }).from(conversations)
+    const automatic = automationByPhone.get(event.phoneNumberId) ?? whatsappAutomationEnabled(route);
+    automationByPhone.set(event.phoneNumberId, automatic);
+    const [open] = await tx.select({ id: conversations.id, needsHuman: conversations.needsHuman }).from(conversations)
       .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.channelId, scope.channelId),
         eq(conversations.customerId, customerId), eq(conversations.agentId, agent.id),
         isNull(conversations.closedAt)))
       .orderBy(desc(conversations.createdAt), desc(conversations.id)).limit(1).for("update");
     const [thread] = open ? [open] : await tx.insert(conversations).values({
-      ...scope, customerId, agentId: agent.id, agentVersion: agent.version, needsHuman: !whatsappAutomationEnabled(route),
+      ...scope, customerId, agentId: agent.id, agentVersion: agent.version, needsHuman: !automatic,
     }).returning({ id: conversations.id });
+    if (open && !open.needsHuman && !automatic) {
+      await tx.update(conversations).set({
+        needsHuman: true,
+        automationEpoch: sql`${conversations.automationEpoch}+1`,
+      }).where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, open.id)));
+      await tx.insert(auditEvents).values({
+        businessId: scope.businessId, action: "whatsapp.automation.handoff", targetId: open.id,
+      });
+    }
     await tx.insert(messages).values({
       ...scope, conversationId: thread.id, externalMessageId: event.id, direction: "inbound",
       body: event.body, occurredAt: event.occurredAt, accessGeneration: agent.generation,
