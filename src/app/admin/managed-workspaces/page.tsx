@@ -88,12 +88,13 @@ async function ManagedWorkspaces({ searchParams }: Props) {
       const draftRoute = workspace?.draft && routeByPhone.get(workspace.draft.phoneNumberId);
       const hasMatchingDraftRoute = draftRoute?.businessId === businessId && Boolean(draftRoute.agentId) &&
         draftRoute.accountId === workspace?.draft?.accountId;
+      const draftRegistered = Boolean(hasMatchingDraftRoute && matched.some(channel => channel.phone === draftRoute?.phoneNumberId));
       rows.push({ businessId, createdDate: provision.created_date, name: workspace?.name ?? "Workspace unavailable",
         assistantCount: workspace?.assistant_count ?? 0, publishedCount: workspace?.published_count ?? 0,
         disabledCount: workspace?.disabled_count ?? 0,
         available: Boolean(workspace), suspended: workspace?.suspended ?? false,
         hasDraft: Boolean(workspace?.draft), routeCount: matched.length,
-        canRegister: Boolean(hasMatchingDraftRoute && !matched.some(channel => channel.phone === draftRoute?.phoneNumberId)),
+        draftRegistered, canRegister: hasMatchingDraftRoute && !draftRegistered,
         credentialCount: matched.filter(channel => channel.credential_ref_set).length });
     }
     return { workspaces: rows, hasNext: provisioned.length > pageSize };
@@ -148,11 +149,13 @@ async function ManagedWorkspaces({ searchParams }: Props) {
           {workspaces.map(workspace => <li key={workspace.businessId}>
             <strong>{workspace.name}</strong>
             <time dateTime={workspace.createdDate}>{workspace.createdDate} UTC</time>
-            <p>{workspace.routeCount > 0
-              ? `${workspace.routeCount} configured routes with published assistants · ${workspace.credentialCount} credential references present`
-              : workspace.canRegister ? "WhatsApp route matched · channel registration pending"
-              : workspace.hasDraft ? "WhatsApp setup draft saved · matching route needed"
-              : "WhatsApp setup pending"}</p>
+            {workspace.routeCount > 0 && <p>
+              {workspace.routeCount} configured routes with published assistants · {workspace.credentialCount} credential references present
+            </p>}
+            {workspace.hasDraft && !workspace.draftRegistered && <p>{workspace.canRegister
+              ? "WhatsApp route matched · channel registration pending"
+              : "WhatsApp setup draft saved · matching route needed"}</p>}
+            {!workspace.hasDraft && workspace.routeCount === 0 && <p>WhatsApp setup pending</p>}
             {workspace.available && <p>
               Assistants · {workspace.assistantCount} total · {workspace.publishedCount} enabled and published
               {" · "}{workspace.assistantCount - workspace.publishedCount - workspace.disabledCount} enabled drafts
