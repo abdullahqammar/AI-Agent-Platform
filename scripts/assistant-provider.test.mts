@@ -47,6 +47,19 @@ test("assigned sources and history stay below the instruction boundary", async (
   assert.equal(result.usage.outputTokens, 12);
   assert.equal(result.handoff, false);
 });
+test("provider token usage fits the accounting columns", async () => {
+  const generate = (input: number, output: number) => generateAnswer(
+    dentalExample, [], "Hi", async () => Response.json({
+      choices: [{ message: { content: JSON.stringify({ answer: "Hello", handoff: false }) } }],
+      usage: { prompt_tokens: input, completion_tokens: output },
+    }), "test-only",
+  );
+  await assert.rejects(generate(2_147_483_648, 1));
+  await assert.rejects(generate(1, 2_147_483_648));
+  await assert.rejects(generate(-1, 1));
+  await assert.rejects(generate(1, 0.5));
+  assert.equal((await generate(2_147_483_647, 0)).usage.inputTokens, 2_147_483_647);
+});
 test("retired local versions can be identified but cannot be executed", () => {
   const previous = { ...dentalExample, model: "qwen2.5:3b" };
   assert.equal(usesRetiredModel(previous), true);

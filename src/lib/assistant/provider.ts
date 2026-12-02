@@ -14,6 +14,9 @@ export class LocalProviderError extends Error {
 
 export const maxAssistantOutputTokens = 600;
 
+// Usage is persisted in PostgreSQL integer columns.
+const tokenCount = z.number().int().min(0).max(2_147_483_647);
+
 const output = z.strictObject({
   answer: z.string().trim().min(1).max(6000),
   handoff: z.boolean(),
@@ -102,16 +105,8 @@ export async function generateAnswer(
     knowledgeIndexes: selected.map(entry => entry.index),
     usage: {
       model: config.model,
-      inputTokens: z
-        .number()
-        .int()
-        .nonnegative()
-        .parse(data.usage.prompt_tokens),
-      outputTokens: z
-        .number()
-        .int()
-        .nonnegative()
-        .parse(data.usage.completion_tokens),
+      inputTokens: tokenCount.parse(data.usage.prompt_tokens),
+      outputTokens: tokenCount.parse(data.usage.completion_tokens),
     },
   };
 }
