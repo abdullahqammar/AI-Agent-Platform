@@ -35,7 +35,8 @@ if (mode === "--purge-expired") {
           const expired = await countExpiredCustomerPreferences(client, workspace.data);
           console.log("Expired customer preferences awaiting cleanup.", { expired });
         } else {
-          const purged = await purgeExpiredCustomerPreferences(client, [workspace.data]);
+          const { purged, failedWorkspaces } = await purgeExpiredCustomerPreferences(client, [workspace.data]);
+          if (failedWorkspaces) throw new Error("Cleanup failed");
           console.log("Expired customer preferences removed.", { purged });
         }
       } finally {
@@ -103,14 +104,14 @@ if (mode === "--purge-expired") {
         if (stats.recovered || stats.generation || stats.dispatch) console.log("WhatsApp worker progress.", stats);
         if (process.env.AGENTFLOW_PURGE_EXPIRED_CUSTOMER_PREFERENCES === "true" && preferenceRetentionDays() &&
             performance.now() >= nextRetentionSweep && !shutdown.signal.aborted) {
-          try {
-            const purged = await purgeExpiredCustomerPreferences(client, routes.map(route => route.businessId), shutdown.signal);
-            if (purged) console.log("Expired customer preferences removed.", { purged });
-          } catch {
-            console.warn("Expired customer preference cleanup failed. Retrying on the next sweep.");
-          } finally {
-            nextRetentionSweep = performance.now() + 60_000;
+          const { purged, failedWorkspaces } = await purgeExpiredCustomerPreferences(
+            client, routes.map(route => route.businessId), shutdown.signal,
+          );
+          if (purged) console.log("Expired customer preferences removed.", { purged });
+          if (failedWorkspaces) {
+            console.warn("Expired customer preference cleanup failed. Retrying on the next sweep.", { failedWorkspaces });
           }
+          nextRetentionSweep = performance.now() + 60_000;
         }
         if (stats.failedRoutes === routes.length) throw new Error("All worker routes failed");
         const now = performance.now();

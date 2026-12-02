@@ -675,9 +675,14 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         });
         assert.equal(await countExpiredCustomerPreferences(client, b), 0);
         assert.equal(await countExpiredCustomerPreferences(client, a), 1);
-        assert.equal(await purgeExpiredCustomerPreferences(client, [b]), 0);
-        const sweeps = await Promise.all([purgeExpiredCustomerPreferences(client, [a]), purgeExpiredCustomerPreferences(client, [a])]);
-        assert.equal(sweeps.reduce((total, count) => total + count, 0), 1);
+        assert.deepEqual(await purgeExpiredCustomerPreferences(client, [b]), { purged: 0, failedWorkspaces: 0 });
+        const sweeps = await Promise.all([
+          purgeExpiredCustomerPreferences(client, ["invalid-fixture-id", a, a]),
+          purgeExpiredCustomerPreferences(client, [a]),
+        ]);
+        assert.equal(sweeps[0].failedWorkspaces, 1);
+        assert.equal(sweeps[1].failedWorkspaces, 0);
+        assert.equal(sweeps[0].purged + sweeps[1].purged, 1);
         assert.equal(await countExpiredCustomerPreferences(client, a), 0);
         await withTenant(request, permission, async ({ tx }) => {
           assert.equal((await tx.select().from(schema.whatsappCustomerPreferences)).length, 1);
