@@ -857,6 +857,57 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
               .where(eq(schema.whatsappOutbox.sourceMessageId, malformedSource.id));
             assert.deepEqual(queued, []);
           });
+          const interrupted = { ...event, id: "wamid.finalization-timeout", sender: "1234567831" };
+          await storeWhatsAppDelivery(client, [interrupted], [route]);
+          const [interruptedSource] = await withTenant(request, permission, ({ tx }) =>
+            tx.select().from(schema.messages).where(eq(schema.messages.externalMessageId, interrupted.id)));
+          const finalizationLocked = Promise.withResolvers<void>();
+          const releaseFinalization = Promise.withResolvers<void>();
+          let finalizationLock: Promise<unknown> | undefined;
+          let providerCalls = 0;
+          const interruptedModel = {
+            key: "synthetic",
+            send: async () => {
+              providerCalls++;
+              finalizationLock = client.begin(async tx => {
+                await tx`lock table public.whatsapp_ai_attempts in access exclusive mode`;
+                finalizationLocked.resolve();
+                await releaseFinalization.promise;
+              });
+              await Promise.race([finalizationLocked.promise, finalizationLock]);
+              return Response.json({
+                choices: [{ message: { content: JSON.stringify({ answer: "Interrupted reply", handoff: false }) } }],
+                usage: { prompt_tokens: 20, completion_tokens: 5 },
+              });
+            },
+          };
+          try {
+            await assert.rejects(prepareWhatsAppReply(client, route, interruptedSource.id, interruptedModel), { code: "55P03" });
+          } finally {
+            releaseFinalization.resolve();
+            await finalizationLock;
+          }
+          await withTenant(request, permission, async ({ tx }) => {
+            const [claim] = await tx.update(schema.whatsappAiAttempts).set({ leaseUntil: new Date(Date.now() - 1000) })
+              .where(eq(schema.whatsappAiAttempts.sourceMessageId, interruptedSource.id)).returning();
+            assert.equal(claim.state, "running");
+            assert.equal(claim.reservedCost, 18);
+          });
+          assert.equal((await runWhatsAppCycle(client, [route], {})).recovered, 1);
+          assert.equal(await prepareWhatsAppReply(client, route, interruptedSource.id, interruptedModel), undefined);
+          assert.equal(providerCalls, 1);
+          await withTenant(request, permission, async ({ tx }) => {
+            const [attempt] = await tx.select().from(schema.whatsappAiAttempts)
+              .where(eq(schema.whatsappAiAttempts.sourceMessageId, interruptedSource.id));
+            const [thread] = await tx.select().from(schema.conversations)
+              .where(eq(schema.conversations.id, interruptedSource.conversationId));
+            assert.equal(attempt.state, "uncertain");
+            assert.equal(attempt.reservedCost, 18);
+            assert.equal(attempt.estimatedCost, null);
+            assert.equal(thread.needsHuman, true);
+            assert.deepEqual(await tx.select().from(schema.whatsappOutbox)
+              .where(eq(schema.whatsappOutbox.sourceMessageId, interruptedSource.id)), []);
+          });
         } finally {
           if (previousModel === undefined) delete process.env.AGENTFLOW_MANAGED_AI_MODEL;
           else process.env.AGENTFLOW_MANAGED_AI_MODEL = previousModel;
@@ -892,7 +943,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.deepEqual(await readWhatsAppOperations(client, actor, []), []);
         assert.equal(await readUncertainWhatsAppAttempts(client, subject, a, false), null);
         const costs = await readUncertainWhatsAppAttempts(client, actor, a, false);
-        assert.equal(costs?.attempts.length, 3);
+        assert.equal(costs?.attempts.length, 4);
         assert.equal(costs?.attempts[0].occurred_at.slice(0, 10), "2025-01-02");
         assert.equal(costs?.attempts[0].reserved_micros, "18");
         assert.equal(costs?.attempts[0].provider_request_id, "req_synthetic502");
@@ -902,7 +953,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         const nextCosts = await readUncertainWhatsAppAttempts(client, actor, a, false, cursor);
         assert.deepEqual(nextCosts?.attempts, costs.attempts.slice(1));
         assert.deepEqual(nextCosts?.summary, costs.summary);
-        assert.equal(costs.summary.uncertain_attempts, 3);
+        assert.equal(costs.summary.uncertain_attempts, 4);
         assert.equal(parseWhatsAppCostCursor("invalid"), null);
         assert.equal(await readUncertainWhatsAppAttempts(client, actor, b, false), null);
         assert.equal((await readUncertainWhatsAppAttempts(client, actor, b, true))?.attempts.length, 0);
