@@ -105,7 +105,7 @@ export async function checkWhatsAppWorkerRoutes(
 ) {
   const matched = await client.begin("read only", async tx => {
     await tx`select set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
-    const matches: { businessId: string; ref: string | null; generation: boolean; settings: unknown; managed: boolean; paused: boolean }[] = [];
+    const matches: { businessId: string; ref: string | null; generation: boolean; automationBlocked: boolean; settings: unknown; managed: boolean; paused: boolean }[] = [];
     for (const route of routes) {
       if (!route.agentId) continue;
       await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
@@ -122,7 +122,10 @@ export async function checkWhatsAppWorkerRoutes(
         where ch.business_id=${route.businessId} and ch.provider='whatsapp'
           and ch.external_account_id=${route.phoneNumberId} and a.id=${route.agentId} and a.active
         limit 1`;
-      if (match) matches.push({ ...match, businessId: route.businessId, generation });
+      if (match) matches.push({
+        ...match, businessId: route.businessId, generation,
+        automationBlocked: Boolean(options.checkGeneration && route.automaticReplies && !generation),
+      });
     }
     return matches;
   });
@@ -156,6 +159,7 @@ export async function checkWhatsAppWorkerRoutes(
     ready: matched.filter(match => !match.paused).length,
     paused: matched.filter(match => match.paused).length,
     unmatched: routes.length - matched.length,
+    automationBlocked: matched.filter(match => match.automationBlocked).length,
     credentialsUnavailable,
     invalidAssistantConfigurations,
     missingModelRates,

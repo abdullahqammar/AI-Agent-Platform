@@ -401,7 +401,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         });
         assert.deepEqual(await checkWhatsAppWorkerRoutes(client, [
           route, { ...route, businessId: b }, { ...route, phoneNumberId: "99999" },
-        ]), { ready: 1, paused: 0, unmatched: 2, credentialsUnavailable: 0, invalidAssistantConfigurations: 0, missingModelRates: 0, budgetsBelowReservation: 0 });
+        ]), { ready: 1, paused: 0, unmatched: 2, automationBlocked: 0, credentialsUnavailable: 0, invalidAssistantConfigurations: 0, missingModelRates: 0, budgetsBelowReservation: 0 });
         assert.equal((await checkWhatsAppWorkerRoutes(client, [route], { checkCredentials: true })).credentialsUnavailable, 1);
         assert.equal((await checkWhatsAppWorkerRoutes(client, [route], { checkGeneration: true })).missingModelRates, 0);
         process.env.AGENTFLOW_WHATSAPP_AI_PRICES = "{}";
@@ -503,6 +503,8 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
             const cycle = await runWhatsAppCycle(client, [route], { model });
             assert.equal(cycle.generation, 0, gate);
             assert.equal(cycle.failedRoutes, 0, gate);
+            assert.equal((await checkWhatsAppWorkerRoutes(client, [route], { checkGeneration: true })).automationBlocked, 1, gate);
+            assert.equal((await checkWhatsAppWorkerRoutes(client, [route])).automationBlocked, 0, gate);
           } finally {
             process.env[gate] = controls[gate];
           }
