@@ -103,10 +103,15 @@ if (mode === "--purge-expired") {
         if (stats.failedRoutes === routes.length) throw new Error("All worker routes failed");
         if (stats.recovered || stats.generation || stats.dispatch) console.log("WhatsApp worker progress.", stats);
         if (process.env.AGENTFLOW_PURGE_EXPIRED_CUSTOMER_PREFERENCES === "true" && preferenceRetentionDays() &&
-            Date.now() >= nextRetentionSweep && !shutdown.signal.aborted) {
-          const purged = await purgeExpiredCustomerPreferences(client, routes.map(route => route.businessId), shutdown.signal);
-          if (purged) console.log("Expired customer preferences removed.", { purged });
-          nextRetentionSweep = Date.now() + 60_000;
+            performance.now() >= nextRetentionSweep && !shutdown.signal.aborted) {
+          try {
+            const purged = await purgeExpiredCustomerPreferences(client, routes.map(route => route.businessId), shutdown.signal);
+            if (purged) console.log("Expired customer preferences removed.", { purged });
+          } catch {
+            console.warn("Expired customer preference cleanup failed. Retrying on the next sweep.");
+          } finally {
+            nextRetentionSweep = performance.now() + 60_000;
+          }
         }
         const now = performance.now();
         if (stats.failedRoutes) {
