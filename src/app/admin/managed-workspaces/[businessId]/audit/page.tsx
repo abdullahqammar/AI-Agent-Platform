@@ -24,11 +24,11 @@ async function WorkspaceAudit({ params, searchParams }: Props) {
   if (!audit) notFound();
 
   const path = `/admin/managed-workspaces/${businessId}/audit`;
-  const pageHref = (selected?: typeof filter, before?: string) => {
+  const pageHref = (selected?: typeof filter, before?: string, destination = path) => {
     const query = new URLSearchParams();
     if (selected) query.set("action", selected);
     if (before) query.set("before", before);
-    return query.size ? path + "?" + query : path;
+    return query.size ? destination + "?" + query : destination;
   };
 
   return <main className="assistant-studio">
@@ -41,6 +41,9 @@ async function WorkspaceAudit({ params, searchParams }: Props) {
         <Link aria-current={filter === action ? "page" : undefined} href={pageHref(action)}>{labels[action]}</Link>
       </p>)}
     </nav>
+    {audit.events.length > 0 && <p>
+      <a href={pageHref(filter, cursor?.join("_"), path + "/export")} download>Download displayed audit events (JSON)</a>
+    </p>}
     {audit.events.length === 0 ? <p>No WhatsApp management actions match this view.</p> : (
       <ul className="whatsapp-received-list">
         {audit.events.map(event => <li key={`${event.action}-${event.id}`}>

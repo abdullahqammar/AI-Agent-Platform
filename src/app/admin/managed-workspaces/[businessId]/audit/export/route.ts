@@ -1,0 +1,32 @@
+import { z } from "zod";
+import { getConnection } from "@/db/connection";
+import { managedWhatsAppAuditAction, parseManagedWhatsAppAuditCursor, readManagedWhatsAppAudit } from "@/db/managed-whatsapp-audit";
+import { verifiedSession } from "@/lib/workspace";
+
+const headers = { "Cache-Control": "private, no-store" };
+
+export async function GET(request: Request, context: RouteContext<"/admin/managed-workspaces/[businessId]/audit/export">) {
+  const [{ businessId }, session] = await Promise.all([context.params, verifiedSession()]);
+  const query = new URL(request.url).searchParams;
+  const before = query.getAll("before");
+  const cursor = parseManagedWhatsAppAuditCursor(before.length > 1 ? before : before[0]);
+  const action = managedWhatsAppAuditAction.safeParse(query.get("action")).data;
+  const notFound = () => new Response(null, { status: 404, headers });
+  if (!session || cursor === null || !z.uuid().safeParse(businessId).success) return notFound();
+
+  const audit = await readManagedWhatsAppAudit(getConnection(), session.user.id, businessId, cursor, action);
+  if (!audit) return notFound();
+
+  return Response.json({
+    workspaceId: businessId,
+    action: action ?? null,
+    events: audit.events.map(({ id, operator, action, occurred_at }) => ({ id, operator, action, occurred_at })),
+    nextCursor: audit.nextCursor,
+  }, {
+    headers: {
+      ...headers,
+      "Content-Disposition": 'attachment; filename="whatsapp-audit-events.json"',
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
