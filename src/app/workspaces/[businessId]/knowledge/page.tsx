@@ -13,6 +13,7 @@ import { Catalogues, catalogueView } from "./catalogues";
 const notices = new Map([
   ["invalidCatalogue", "Check the product rows and catalogue name. Each row needs a unique SKU, name and description separated by tabs."],
   ["catalogueSaved", "Catalogue imported with access disabled for all assistants."],
+  ["invalidCatalogueAccess", "Choose a valid catalogue access action and assistant."],
   ["catalogueUpdated", "Catalogue access updated."],
   ["saved", "Changes saved."],
   ["faqSaved", "FAQ added."],

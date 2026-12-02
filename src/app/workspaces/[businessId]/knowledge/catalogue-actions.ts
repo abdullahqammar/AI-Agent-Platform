@@ -27,22 +27,28 @@ export async function importCatalogue(business: string, id: string, form: FormDa
 
 export async function changeCatalogueAccess(business: string, id: string, revision: number, form: FormData) {
   const path = `/workspaces/${business}/knowledge`;
-  const action = z.enum(["grant", "revoke", "disconnect"]).parse(form.get("action"));
-  const changed = await withWorkspaceRoles(business, ["Owner"], async ({ tx, membershipId }) => {
+  const result = await withWorkspaceRoles(business, ["Owner"], async ({ tx, membershipId }) => {
+    const requested = z.enum(["grant", "revoke", "disconnect"]).safeParse(form.get("action"));
+    const agent = z.uuid().safeParse(form.get("agent"));
+    if (!requested.success || (requested.data !== "disconnect" && !agent.success)) return "invalidCatalogueAccess";
+    const action = requested.data;
     const [source] = await tx.execute(sql`select revision from knowledge_documents where business_id=${business}
       and id=${id} and source_ref='catalogue-import' and disconnected_at is null for update`);
-    if (source?.revision !== revision) return false;
+    if (source?.revision !== revision) return "changed";
     let affected;
     if (action === "disconnect") {
       affected = await tx.execute(sql`select agent_id from agent_knowledge where business_id=${business} and document_id=${id} order by agent_id`);
     } else {
-      affected = [{ agent_id: z.uuid().parse(form.get("agent")) }];
+      affected = [{ agent_id: agent.data }];
     }
     for (const row of affected) {
       const agent = String(row.agent_id);
       const updated = await tx.execute(sql`update agents set access_generation=access_generation+1, tested_version=null
         where business_id=${business} and id=${agent} returning id`);
-      if (!updated.length) throw Error("Assistant unavailable");
+      if (!updated.length) {
+        if (action !== "disconnect") return "changed";
+        throw Error("Assistant unavailable");
+      }
       if (action === "grant") {
         await tx.execute(sql`insert into agent_knowledge(business_id,agent_id,document_id) values(${business},${agent},${id})
           on conflict(business_id,agent_id,document_id) do nothing`);
@@ -56,14 +62,14 @@ export async function changeCatalogueAccess(business: string, id: string, revisi
       disconnected_at=case when ${action}='disconnect' then now() else disconnected_at end where business_id=${business} and id=${id}`);
     if (action === "disconnect") await tx.execute(sql`insert into audit_events(business_id,membership_id,action,target_id)
       values(${business},${membershipId},'catalogue.disconnected',${id})`);
-    return true;
+    return "catalogueUpdated";
   }).catch((error: unknown) => {
     const conflict = z.object({code: z.literal("40001")});
-    if (conflict.safeParse(error).success || conflict.safeParse(error instanceof Error && error.cause).success) return false;
+    if (conflict.safeParse(error).success || conflict.safeParse(error instanceof Error && error.cause).success) return "changed";
     throw error;
   });
-  revalidatePath(path);
-  redirect(path + "?notice=" + (changed ? "catalogueUpdated" : "changed"));
+  if (result === "catalogueUpdated") revalidatePath(path);
+  redirect(path + "?notice=" + result);
 }
 
 export async function refreshCatalogue(business: string, id: string, revision: number, form: FormData) {
