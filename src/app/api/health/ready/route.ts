@@ -1,11 +1,14 @@
+import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import journal from "../../../../../drizzle/meta/_journal.json";
 import { getConnection } from "@/db/connection";
+import * as schema from "@/db/schema";
 
 const expectedMigrations = journal.entries.map(entry => entry.when);
-const tenantTables = [
-  "businesses", "business_memberships", "conversations", "messages", "knowledge_documents",
-  "assistant_learning_signals", "whatsapp_customer_preferences", "whatsapp_ai_attempts", "whatsapp_outbox",
-];
+const tenantTables = Object.values(schema)
+  .filter(table => table instanceof PgTable)
+  .map(getTableConfig)
+  .filter(table => table.enableRLS)
+  .map(table => table.name);
 
 export async function GET() {
   let ready = false;
