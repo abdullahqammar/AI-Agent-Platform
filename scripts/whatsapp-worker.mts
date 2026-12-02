@@ -100,7 +100,6 @@ if (mode === "--purge-expired") {
           dispatch: allowSend && graphVersion ? { graphVersion, resolveCredential: ref => resolveWhatsAppCredential(client, ref) } : undefined,
           model: allowModel ? { resolveKey: () => readPlatformOpenAIKey(client), send: fetch } : undefined,
         });
-        if (stats.failedRoutes === routes.length) throw new Error("All worker routes failed");
         if (stats.recovered || stats.generation || stats.dispatch) console.log("WhatsApp worker progress.", stats);
         if (process.env.AGENTFLOW_PURGE_EXPIRED_CUSTOMER_PREFERENCES === "true" && preferenceRetentionDays() &&
             performance.now() >= nextRetentionSweep && !shutdown.signal.aborted) {
@@ -113,6 +112,7 @@ if (mode === "--purge-expired") {
             nextRetentionSweep = performance.now() + 60_000;
           }
         }
+        if (stats.failedRoutes === routes.length) throw new Error("All worker routes failed");
         const now = performance.now();
         if (stats.failedRoutes) {
           nextHeartbeat = 0;
