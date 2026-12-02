@@ -19,6 +19,7 @@ export function readManagedWhatsAppAudit(
   businessId: string,
   cursor?: z.infer<typeof auditCursor>,
   action?: AuditAction,
+  channelId?: string,
 ) {
   return client.begin("read only", async tx => {
     const [admin] = await tx`select 1 from platform_admins where user_id=${actor}`;
@@ -41,13 +42,14 @@ export function readManagedWhatsAppAudit(
       from (
         (select id, actor_subject as operator, case when suspended then 'paused' else 'resumed' end as action, created_at, 1 as event_source, null::uuid as channel_id
           from managed_workspace_service_events where business_id=${businessId}
-          ${action === "registered" ? tx`and false` : action ? tx`and suspended=${action === "paused"}` : tx``}
+          ${(action === "registered" || channelId) ? tx`and false` : action ? tx`and suspended=${action === "paused"}` : tx``}
           ${cursor ? tx`and (created_at,id,1)<(${cursor[0]}::timestamptz,${cursor[1]}::uuid,${Number(cursor[2])}::int)` : tx``}
           order by created_at desc,id desc limit ${pageSize + 1})
         union all
         (select id, actor_subject as operator, 'registered' as action, created_at, 2 as event_source, channel_id
           from managed_whatsapp_registration_events where business_id=${businessId}
           ${action && action !== "registered" ? tx`and false` : tx``}
+          ${channelId ? tx`and channel_id=${channelId}` : tx``}
           ${cursor ? tx`and (created_at,id,2)<(${cursor[0]}::timestamptz,${cursor[1]}::uuid,${Number(cursor[2])}::int)` : tx``}
           order by created_at desc,id desc limit ${pageSize + 1})
       ) recent order by created_at desc,id desc,event_source desc limit ${pageSize + 1}`;

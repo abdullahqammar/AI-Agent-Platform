@@ -1189,6 +1189,9 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.deepEqual(registrations?.events.map(event => event.action), ["registered"]);
         assert.equal(registrations?.events[0].channel_id, records[0].channel_id);
         assert.ok(records[0].channel_id);
+        const channelAudit = await readManagedWhatsAppAudit(client, actor, a, undefined, undefined, records[0].channel_id);
+        assert.deepEqual(channelAudit?.events.map(event => event.id), [records[0].id]);
+        assert.deepEqual((await readManagedWhatsAppAudit(client, actor, a, undefined, undefined, randomUUID()))?.events, []);
         await withTenant(request, permission, async ({ tx }) => {
           const [channel] = await tx.select().from(schema.channelConnections)
             .where(eq(schema.channelConnections.externalAccountId, phoneNumberId));

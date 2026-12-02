@@ -11,15 +11,18 @@ export async function GET(request: Request, context: RouteContext<"/admin/manage
   const before = query.getAll("before");
   const cursor = parseManagedWhatsAppAuditCursor(before.length > 1 ? before : before[0]);
   const action = managedWhatsAppAuditAction.safeParse(query.get("action")).data;
+  const channel = query.getAll("channel");
+  const channelId = z.uuid().optional().safeParse(channel.length > 1 ? channel : channel[0]);
   const notFound = () => new Response(null, { status: 404, headers });
-  if (!session || cursor === null || !z.uuid().safeParse(businessId).success) return notFound();
+  if (!channelId.success || !session || cursor === null || !z.uuid().safeParse(businessId).success) return notFound();
 
-  const audit = await readManagedWhatsAppAudit(getConnection(), session.user.id, businessId, cursor, action);
+  const audit = await readManagedWhatsAppAudit(getConnection(), session.user.id, businessId, cursor, action, channelId.data);
   if (!audit) return notFound();
 
   return Response.json({
     workspaceId: businessId,
     action: action ?? null,
+    channelId: channelId.data ?? null,
     events: audit.events.map(({ id, operator, action, occurred_at, channel_id }) => ({ id, operator, action, occurred_at, channel_id })),
     nextCursor: audit.nextCursor,
   }, {

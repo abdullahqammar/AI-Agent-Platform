@@ -15,18 +15,20 @@ const labels = {
 };
 
 async function WorkspaceAudit({ params, searchParams }: Props) {
-  const [{ businessId }, session, { before, action }] = await Promise.all([params, verifiedSession(), searchParams]);
+  const [{ businessId }, session, { before, action, channel }] = await Promise.all([params, verifiedSession(), searchParams]);
   const filter = managedWhatsAppAuditAction.safeParse(action).data;
   const cursor = parseManagedWhatsAppAuditCursor(before);
-  if (cursor === null || !session || !z.uuid().safeParse(businessId).success) notFound();
+  const channelId = z.uuid().optional().safeParse(channel);
+  if (!channelId.success || cursor === null || !session || !z.uuid().safeParse(businessId).success) notFound();
 
-  const audit = await readManagedWhatsAppAudit(getConnection(), session.user.id, businessId, cursor, filter);
+  const audit = await readManagedWhatsAppAudit(getConnection(), session.user.id, businessId, cursor, filter, channelId.data);
   if (!audit) notFound();
 
   const path = `/admin/managed-workspaces/${businessId}/audit`;
-  const pageHref = (selected?: typeof filter, before?: string, destination = path) => {
+  const pageHref = (selected?: typeof filter, before?: string, destination = path, selectedChannel?: string) => {
     const query = new URLSearchParams();
     if (selected) query.set("action", selected);
+    if (selectedChannel) query.set("channel", selectedChannel);
     if (before) query.set("before", before);
     return query.size ? destination + "?" + query : destination;
   };
@@ -35,6 +37,7 @@ async function WorkspaceAudit({ params, searchParams }: Props) {
     <Link href={`/admin/managed-workspaces?workspace=${businessId}`}>Managed workspaces</Link>
     <h1>WhatsApp audit history</h1>
     <p>{audit.name} · Latest platform actions first</p>
+    {channelId.data && <p>Channel filter <code>{channelId.data}</code> · <Link href={pageHref(filter)}>Clear channel filter</Link></p>}
     <nav aria-label="Audit action">
       <Link aria-current={!filter ? "page" : undefined} href={path}>All actions</Link>
       {managedWhatsAppAuditAction.options.map(action => <p key={action}>
@@ -42,7 +45,7 @@ async function WorkspaceAudit({ params, searchParams }: Props) {
       </p>)}
     </nav>
     {audit.events.length > 0 && <p>
-      <a href={pageHref(filter, cursor?.join("_"), path + "/export")} download>Download displayed audit events (JSON)</a>
+      <a href={pageHref(filter, cursor?.join("_"), path + "/export", channelId.data)} download>Download displayed audit events (JSON)</a>
     </p>}
     {audit.events.length === 0 ? <p>No WhatsApp management actions match this view.</p> : (
       <ul className="whatsapp-received-list">
@@ -50,13 +53,13 @@ async function WorkspaceAudit({ params, searchParams }: Props) {
           <strong>{labels[event.action]}</strong>
           <time dateTime={event.occurred_at}>{event.occurred_at.slice(0, 19).replace("T", " ") + " UTC"}</time>
           <details><summary>Operator ID</summary><code>{event.operator}</code></details>
-          {event.channel_id && <details><summary>Internal channel ID</summary><code>{event.channel_id}</code></details>}
+          {event.channel_id && <details><summary>Internal channel ID</summary><code>{event.channel_id}</code> <Link href={pageHref("registered", undefined, path, event.channel_id)}>Show this channel’s registrations</Link></details>}
         </li>)}
       </ul>
     )}
     {(cursor || audit.nextCursor) && <nav aria-label="Audit pages">
-      {cursor && <p><Link href={pageHref(filter)}>First page</Link></p>}
-      {audit.nextCursor && <p><Link href={pageHref(filter, audit.nextCursor)}>Older actions</Link></p>}
+      {cursor && <p><Link href={pageHref(filter, undefined, path, channelId.data)}>First page</Link></p>}
+      {audit.nextCursor && <p><Link href={pageHref(filter, audit.nextCursor, path, channelId.data)}>Older actions</Link></p>}
     </nav>}
   </main>;
 }
