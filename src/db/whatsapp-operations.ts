@@ -20,9 +20,12 @@ export function readWhatsAppOperations(
   userId: string,
   workspaceIds: Iterable<string>,
 ) {
+  let authorized = false;
   return client.begin("read only", async tx => {
+    await tx`select set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
     const [admin] = await tx`select 1 from platform_admins where user_id=${userId}`;
     if (!admin) return null;
+    authorized = true;
 
     const rows: Operations[] = [];
     for (const workspaceId of new Set(workspaceIds)) {
@@ -64,5 +67,9 @@ export function readWhatsAppOperations(
     }
 
     return rows.sort((a, b) => a.name.localeCompare(b.name) || a.workspace_id.localeCompare(b.workspace_id));
+  }).catch((error: unknown) => {
+    if (authorized && error instanceof Error && "code" in error &&
+        (error.code === "55P03" || error.code === "57014")) return undefined;
+    throw error;
   });
 }

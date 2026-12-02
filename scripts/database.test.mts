@@ -885,6 +885,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         try {
           await Promise.race([outboxLocked.promise, outboxLock]);
           assert.equal(await setManagedWhatsAppSuspension(client, actor, a, true), "busy");
+          assert.equal(await readWhatsAppOperations(client, actor, [a]), undefined);
         } finally {
           releaseOutbox.resolve();
           await outboxLock;

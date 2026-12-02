@@ -16,15 +16,16 @@ async function Operations() {
 
   const routes = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES);
   const rows = await readWhatsAppOperations(getConnection(), session.user.id, routes.map(route => route.businessId));
-  if (!rows) notFound();
+  if (rows === null) notFound();
 
   return <main className="assistant-studio">
     <Link href="/admin">Platform administration</Link>
     <h1>WhatsApp operations</h1>
     <p>Queue and lease status and delivery failures across workspaces with configured WhatsApp routes.</p>
     <p>Worker heartbeat and live provider health are unavailable here.</p>
-    {rows.length === 0 && <p>No workspaces have configured WhatsApp routes.</p>}
-    {rows.map(row => <section key={row.workspace_id}>
+    {rows === undefined && <p role="alert">Loading queue status timed out. Refresh to try again.</p>}
+    {rows?.length === 0 && <p>No workspaces have configured WhatsApp routes.</p>}
+    {rows?.map(row => <section key={row.workspace_id}>
       <h2>{row.name}</h2>
       <p>{row.whatsapp_suspended ? "WhatsApp processing paused" : "WhatsApp processing allowed"}</p>
       {row.managed && <Link href={`/admin/managed-workspaces?workspace=${row.workspace_id}`}>
