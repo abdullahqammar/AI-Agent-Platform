@@ -31,7 +31,7 @@ function Fields({ title = "", body = "", faq = false }) {
 }
 async function Library({ params, searchParams }: Props) {
   const { businessId } = await params;
-  const { notice } = await searchParams;
+  const { notice, compose } = await searchParams;
   const message = typeof notice === "string" && notices.get(notice);
   const { facts, releases, drafts, catalogues } = await asAssistantManager(businessId, async (context) => {
     const { tx } = context;
@@ -69,7 +69,7 @@ async function Library({ params, searchParams }: Props) {
     <Link href={`/workspaces/${businessId}/assistant`}>AI assistants</Link>
     <section><h2>Add a fact</h2><form action={saveFact.bind(null, businessId, randomUUID(), 0)}>
       <Fields /><button>Add fact</button></form></section>
-    <details><summary>Add an FAQ</summary>
+    <details id="add-faq" open={compose === "faq" ? true : undefined}><summary>Add an FAQ</summary>
       <form action={saveFact.bind(null, businessId, randomUUID(), 0)}>
         <Fields faq /><button name="action" value="createFaq">Save FAQ</button>
       </form>
