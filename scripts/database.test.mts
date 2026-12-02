@@ -1049,6 +1049,14 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal(older?.nextCursor, null);
         assert.equal(new Set([...auditPage!.events, ...older!.events].map(event => event.id)).size, 28);
         assert.equal(parseManagedWhatsAppAuditCursor("invalid"), null);
+        const pauses = await readManagedWhatsAppAudit(client, actor, a, undefined, "paused");
+        assert.ok(pauses?.events.every(event => event.action === "paused"));
+        const pauseCursor = parseManagedWhatsAppAuditCursor(pauses?.nextCursor ?? undefined);
+        assert.ok(pauseCursor);
+        const olderPauses = await readManagedWhatsAppAudit(client, actor, a, pauseCursor, "paused");
+        assert.deepEqual(olderPauses?.events.map(event => event.action), ["paused", "paused"]);
+        const resumes = await readManagedWhatsAppAudit(client, actor, a, undefined, "resumed");
+        assert.deepEqual(resumes?.events.map(event => event.action), ["resumed"]);
       } finally {
         await client`delete from managed_workspace_service_events where business_id=${a} and actor_subject=${actor}`;
         await client`delete from managed_workspace_provisions where business_id=${a} and admin_subject=${actor}`;
@@ -1176,6 +1184,8 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         const records = await client`select id from managed_whatsapp_registration_events where business_id=${a} and actor_subject=${actor}`;
         assert.deepEqual((await readManagedWhatsAppAudit(client, actor, a))?.events.map(event => event.action), ["registered"]);
         assert.equal(records.length, 1);
+        const registrations = await readManagedWhatsAppAudit(client, actor, a, undefined, "registered");
+        assert.deepEqual(registrations?.events.map(event => event.action), ["registered"]);
         await withTenant(request, permission, async ({ tx }) => {
           const [channel] = await tx.select().from(schema.channelConnections)
             .where(eq(schema.channelConnections.externalAccountId, phoneNumberId));

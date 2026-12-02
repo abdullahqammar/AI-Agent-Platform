@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
 import { getConnection } from "@/db/connection";
-import { parseManagedWhatsAppAuditCursor, readManagedWhatsAppAudit } from "@/db/managed-whatsapp-audit";
+import { managedWhatsAppAuditAction, parseManagedWhatsAppAuditCursor, readManagedWhatsAppAudit } from "@/db/managed-whatsapp-audit";
 import { verifiedSession } from "@/lib/workspace";
 
 type Props = PageProps<"/admin/managed-workspaces/[businessId]/audit">;
@@ -15,18 +15,33 @@ const labels = {
 };
 
 async function WorkspaceAudit({ params, searchParams }: Props) {
-  const [{ businessId }, session, { before }] = await Promise.all([params, verifiedSession(), searchParams]);
+  const [{ businessId }, session, { before, action }] = await Promise.all([params, verifiedSession(), searchParams]);
+  const filter = managedWhatsAppAuditAction.safeParse(action).data;
   const cursor = parseManagedWhatsAppAuditCursor(before);
   if (cursor === null || !session || !z.uuid().safeParse(businessId).success) notFound();
 
-  const audit = await readManagedWhatsAppAudit(getConnection(), session.user.id, businessId, cursor);
+  const audit = await readManagedWhatsAppAudit(getConnection(), session.user.id, businessId, cursor, filter);
   if (!audit) notFound();
+
+  const path = `/admin/managed-workspaces/${businessId}/audit`;
+  const pageHref = (selected?: typeof filter, before?: string) => {
+    const query = new URLSearchParams();
+    if (selected) query.set("action", selected);
+    if (before) query.set("before", before);
+    return query.size ? path + "?" + query : path;
+  };
 
   return <main className="assistant-studio">
     <Link href={`/admin/managed-workspaces?workspace=${businessId}`}>Managed workspaces</Link>
     <h1>WhatsApp audit history</h1>
     <p>{audit.name} · Latest platform actions first</p>
-    {audit.events.length === 0 ? <p>No WhatsApp management actions recorded.</p> : (
+    <nav aria-label="Audit action">
+      <Link aria-current={!filter ? "page" : undefined} href={path}>All actions</Link>
+      {managedWhatsAppAuditAction.options.map(action => <p key={action}>
+        <Link aria-current={filter === action ? "page" : undefined} href={pageHref(action)}>{labels[action]}</Link>
+      </p>)}
+    </nav>
+    {audit.events.length === 0 ? <p>No WhatsApp management actions match this view.</p> : (
       <ul className="whatsapp-received-list">
         {audit.events.map(event => <li key={`${event.action}-${event.id}`}>
           <strong>{labels[event.action]}</strong>
@@ -36,8 +51,8 @@ async function WorkspaceAudit({ params, searchParams }: Props) {
       </ul>
     )}
     {(cursor || audit.nextCursor) && <nav aria-label="Audit pages">
-      {cursor && <p><Link href={`/admin/managed-workspaces/${businessId}/audit`}>First page</Link></p>}
-      {audit.nextCursor && <p><Link href={`?before=${encodeURIComponent(audit.nextCursor)}`}>Older actions</Link></p>}
+      {cursor && <p><Link href={pageHref(filter)}>First page</Link></p>}
+      {audit.nextCursor && <p><Link href={pageHref(filter, audit.nextCursor)}>Older actions</Link></p>}
     </nav>}
   </main>;
 }
