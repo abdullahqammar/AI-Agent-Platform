@@ -23,7 +23,8 @@ const measuredUsage = z.object({
 });
 
 const messagePageSize = 50;
-const messageCursor = z.tuple([z.iso.datetime({ precision: 6 }).refine(value => !value.startsWith("0000")), z.uuid()]);
+const threadPageSize = 40;
+const historyCursor = z.tuple([z.iso.datetime({ precision: 6 }).refine(value => !value.startsWith("0000")), z.uuid()]);
 
 type Props = PageProps<"/workspaces/[businessId]/assistant">;
 async function Studio({ params, searchParams }: Props) {
@@ -38,11 +39,12 @@ async function Studio({ params, searchParams }: Props) {
     .safeParse(query);
   if (!ids.success) notFound();
   const { agent, thread, version } = ids.data;
-  const before = query.beforeMessage;
-  const parsedCursor = typeof before === "string" && before.length === 64
-    ? messageCursor.safeParse(before.split("_")) : undefined;
-  if (before !== undefined && (!thread || !parsedCursor?.success)) notFound();
-  const cursor = parsedCursor?.data;
+  const parseCursor = (value: string | string[] | undefined) =>
+    typeof value === "string" && value.length === 64 ? historyCursor.safeParse(value.split("_")).data : undefined;
+  const cursor = parseCursor(query.beforeMessage);
+  const threadCursor = parseCursor(query.beforeThread);
+  if ((query.beforeMessage !== undefined && (!thread || !cursor)) ||
+      (query.beforeThread !== undefined && (!agent || !threadCursor))) notFound();
   const base = `/workspaces/${businessId}/assistant`;
   const data = await asAssistantManager(businessId, async ({ tx, membershipId }) => {
     const agents = await tx.execute(
@@ -53,12 +55,17 @@ async function Studio({ params, searchParams }: Props) {
           sql`select version,settings from agent_configurations where agent_id=${agent} order by version desc`,
         )
       : [];
-    const threads = agent
-      ? await tx.execute(
-          sql`select c.id,c.agent_version,c.needs_human,c.test_mode,c.closed_at,u.name,ch.provider from conversations c join customers u on u.id=c.customer_id join channel_connections ch on ch.business_id=c.business_id and ch.id=c.channel_id where c.agent_id=${agent} and c.agent_version is not null order by c.created_at desc`,
-        )
-      : [];
-    const selected = threads.find((t) => t.id === thread);
+    const conversationQuery = sql`select c.id,c.agent_version,c.needs_human,c.test_mode,c.closed_at,u.name,ch.provider,
+      to_char(c.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as opened_at
+      from conversations c
+      join customers u on u.business_id=c.business_id and u.id=c.customer_id
+      join channel_connections ch on ch.business_id=c.business_id and ch.id=c.channel_id
+      where c.business_id=${businessId} and c.agent_id=${agent} and c.agent_version is not null`;
+    const threads = agent ? await tx.execute(sql`${conversationQuery}
+      ${threadCursor ? sql`and (c.created_at,c.id)<(${threadCursor[0]}::timestamptz,${threadCursor[1]}::uuid)` : sql``}
+      order by c.created_at desc,c.id desc limit ${threadPageSize + 1}`) : [];
+    const selected = threads.find(t => t.id === thread) ?? (agent && thread
+      ? (await tx.execute(sql`${conversationQuery} and c.id=${thread}`))[0] : undefined);
     const messages = selected
       ? await tx.execute(
           sql`select m.id,m.direction,m.body,
@@ -99,6 +106,9 @@ async function Studio({ params, searchParams }: Props) {
   const oldestShown = data.messages[messagePageSize - 1];
   const olderMessages = data.messages.length > messagePageSize ? `${oldestShown.message_at}_${oldestShown.id}` : null;
   const conversationPath = `${base}?agent=${agent}&thread=${thread}`;
+  const lastThread = data.threads[threadPageSize - 1];
+  const olderThreads = data.threads.length > threadPageSize ? `${lastThread.opened_at}_${lastThread.id}` : null;
+  const historyPath = thread ? conversationPath : `${base}?agent=${agent}${version ? `&version=${version}` : ""}`;
   const formAction = act.bind(null, businessId);
   const staffAction = data.assignment && agent && thread ? respond.bind(null, businessId, agent, thread, String(data.assignment.id), randomUUID()) : undefined;
   const automationAction = agent && thread ? changeWhatsAppMode.bind(null, businessId, agent, thread) : undefined;
@@ -338,9 +348,9 @@ async function Studio({ params, searchParams }: Props) {
             </button>
           </form>
       </section>
-      <details className="studio-card"><summary>Conversation history ({data.threads.length})</summary>
+      <details className="studio-card"><summary>Conversation history</summary>
           <ul>
-            {data.threads.map((t) => (
+            {data.threads.slice(0, threadPageSize).map((t) => (
               <li key={String(t.id)}>
                 <Link href={base + "?agent=" + agent + "&thread=" + t.id}>
                   {String(t.name)} · {t.test_mode ? "Test" : "Published"} ·{" "}
@@ -349,6 +359,10 @@ async function Studio({ params, searchParams }: Props) {
               </li>
             ))}
           </ul>
+          {(threadCursor || olderThreads) && <nav aria-label="Conversation list pages">
+            {threadCursor && <Link href={historyPath}>Recent conversations</Link>}
+            {olderThreads && <Link href={`${historyPath}&beforeThread=${encodeURIComponent(olderThreads)}`}>Older conversations</Link>}
+          </nav>}
       </details>
       <details className="studio-card"><summary>Version history</summary>
 
