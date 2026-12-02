@@ -1,4 +1,4 @@
-import { readPlatformOpenAIKey } from "../src/db/platform-ai-credentials.ts";
+import { readPlatformOpenAIKey, setPlatformOpenAIKey } from "../src/db/platform-ai-credentials.ts";
 import { readManagedWhatsAppAudit } from "../src/db/managed-whatsapp-audit.ts";
 import { parseWhatsAppCostCursor, readUncertainWhatsAppAttempts, readUncertainWhatsAppCosts } from "../src/db/whatsapp-cost-reconciliation.ts";
 import { readWhatsAppOperations } from "../src/db/whatsapp-operations.ts";
@@ -972,15 +972,17 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
             });
           }
         });
+        assert.equal(await setPlatformOpenAIKey(client, subject, null), "denied");
         const platformLocked = Promise.withResolvers<void>();
         const releasePlatform = Promise.withResolvers<void>();
         const platformLock = client.begin(async tx => {
-          await tx`lock table public.platform_ai_credentials in access exclusive mode`;
+          await tx`lock table public.platform_ai_credentials, public.platform_admins in access exclusive mode`;
           platformLocked.resolve();
           await releasePlatform.promise;
         });
         try {
           await Promise.race([platformLocked.promise, platformLock]);
+          assert.equal(await setPlatformOpenAIKey(client, subject, null), "busy");
           await assert.rejects(Promise.race([
             readPlatformOpenAIKey(client),
             new Promise(resolve => setTimeout(resolve, 8000).unref()),
@@ -990,6 +992,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           await platformLock;
         }
         await readPlatformOpenAIKey(client);
+        assert.equal(await setPlatformOpenAIKey(client, subject, null), "denied");
         const credentialLocked = Promise.withResolvers<void>();
         const releaseCredential = Promise.withResolvers<void>();
         const credentialLock = client.begin(async tx => {

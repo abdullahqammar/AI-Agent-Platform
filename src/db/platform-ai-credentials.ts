@@ -12,6 +12,7 @@ export async function readPlatformOpenAIKey(client: ReturnType<typeof createConn
 
 export async function setPlatformOpenAIKey(client: ReturnType<typeof createConnection>, actor: string, value: string | null) {
   return client.begin(async tx => {
+    await tx`select set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
     const [admin] = await tx`select 1 from platform_admins where user_id=${actor} for share`;
     if (!admin) return "denied";
     let envelope: ReturnType<typeof sealPlatformOpenAIKey> | undefined;
@@ -30,5 +31,9 @@ export async function setPlatformOpenAIKey(client: ReturnType<typeof createConne
         values(${actor},'openai',${envelope ? "rotate" : "revoke"})`;
     }
     return envelope ? "saved" : "revoked";
+  }).catch((error: unknown) => {
+    if (error instanceof Error && "code" in error &&
+        (error.code === "55P03" || error.code === "57014")) return "busy" as const;
+    throw error;
   });
 }

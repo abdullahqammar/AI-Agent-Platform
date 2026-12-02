@@ -49,7 +49,8 @@ async function Credentials({ searchParams }: Props) {
       {result === "saved" && <p role="status">Encrypted key saved.</p>}
       {result === "revoked" && <p role="status">Key revoked for managed execution.</p>}
       {result === "unavailable" && <p role="alert">Credential encryption is unavailable. Check the server key configuration.</p>}
-      {result === "invalid" && <p role="alert">Enter a valid provider key.</p>}
+      {result === "busy" && <p role="alert">The credential change timed out. Check the current status and try again.</p>}
+      {result === "invalid" && <p role="alert">Enter a valid provider key or confirm revocation.</p>}
       <form action={changeOpenAIKey}>
         <label>New provider key<input name="key" type="password" autoComplete="off" required maxLength={512} /></label>
         <button name="action" value="save">Save encrypted key</button>
