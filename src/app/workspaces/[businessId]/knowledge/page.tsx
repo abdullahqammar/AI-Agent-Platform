@@ -77,11 +77,13 @@ async function Library({ params, searchParams }: Props) {
       </form>
     </details>
     {facts.map(fact => {
+      const gapReference = /^workspace-faq:gap:([0-9a-f-]{36})$/.exec(fact.source_ref)?.[1];
       const retired = fact.revision <= fact.cutoff;
       const assignedDrafts = drafts.filter(draft => draft.key === fact.key);
       const activeReleases = releases.filter(release => release.key === fact.key);
       return <section key={fact.id} id={`source-${fact.key}`} aria-label={fact.title}>
         <h2>{fact.title}</h2>{fact.is_faq && <p>FAQ</p>}<p>Revision {fact.revision}{retired ? " · Retired" : ""}</p><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{fact.body}</p>
+        {gapReference && <p><Link href={`/workspaces/${businessId}/knowledge/review?gap=${gapReference}`}>Open source knowledge gap</Link></p>}
         {activeReleases.length > 0 && <>
           <h3>Enabled assistants using this source</h3>
           <ul>{activeReleases.map(release => <li key={release.id}>

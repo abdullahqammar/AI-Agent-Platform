@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { z } from "zod";
 import { TenantAccessDenied } from "@/db";
 import { asAssistantManager } from "../../assistant/store";
 import { reviewLearningSignal } from "./actions";
@@ -13,8 +14,10 @@ const states = { pending: "Needs review", confirmed: "Confirmed", dismissed: "Di
 
 async function Review({ params, searchParams }: Props) {
   const [{ businessId }, query] = await Promise.all([params, searchParams]);
+  const findGap = query.gap !== undefined;
+  const gap = z.uuid().safeParse(query.gap);
   const status = query.status === "confirmed" || query.status === "dismissed" ? query.status : "pending";
-  const page = typeof query.page === "string" && /^[1-9][0-9]{0,7}$/.test(query.page) ? Number(query.page) : 1;
+  const page = !findGap && typeof query.page === "string" && /^[1-9][0-9]{0,7}$/.test(query.page) ? Number(query.page) : 1;
   const pageLink = (target: number, filter = status) => `?status=${filter}&page=${target}`;
   const rows = await asAssistantManager(businessId, ({ tx }) => tx.execute<{
     id: string; thread: string; agent_id: string; assistant: string; excerpt: string | null; review: string;
@@ -30,7 +33,8 @@ async function Review({ params, searchParams }: Props) {
       join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
       join agents a on a.business_id=c.business_id and a.id=c.agent_id
       left join business_memberships r on r.business_id=s.business_id and r.id=s.reviewed_by
-      where s.business_id=${businessId} and s.review=${status}
+      where s.business_id=${businessId}
+        and ${gap.success ? sql`s.id=${gap.data}` : findGap ? sql`false` : sql`s.review=${status}`}
       order by s.created_at desc,s.id desc limit ${pageSize + 1} offset ${(page - 1) * pageSize}
     ), linked_faqs as (
       select distinct on (s.id) s.id,root.library_key
@@ -56,12 +60,13 @@ async function Review({ params, searchParams }: Props) {
     <p>Review questions flagged when an assistant requested staff help. Confirming a gap leaves your published knowledge unchanged.</p>
     {query.result === "invalid" && <p role="alert">Choose an available review action and try again.</p>}
     {query.result === "stale" && <p role="alert">This item changed after you opened it. Review the current item before submitting again.</p>}
-    <nav aria-label="Review status">
+    {findGap && <p><Link href={base + "/knowledge/review"}>Show all review items</Link></p>}
+    {!findGap && <nav aria-label="Review status">
       {(Object.keys(states) as (keyof typeof states)[]).map(filter => <p key={filter}>
         <Link href={pageLink(1, filter)} aria-current={filter === status ? "page" : undefined}>{states[filter]}</Link>
       </p>)}
-    </nav>
-    {rows.length === 0 && <p>No review items on this page.</p>}
+    </nav>}
+    {rows.length === 0 && <p>{findGap ? "This knowledge gap is unavailable." : "No review items on this page."}</p>}
     {rows.slice(0, pageSize).map(row => <section key={row.id} aria-label={`Review item for ${row.assistant}`}>
       <h2>{row.assistant}</h2>
       <p>{row.review === "pending" ? "Needs review" : row.review === "confirmed" ? "Gap confirmed" : "Dismissed"}</p>
