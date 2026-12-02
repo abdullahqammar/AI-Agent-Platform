@@ -4,18 +4,11 @@ import { Suspense } from "react";
 import { z } from "zod";
 import { getConnection } from "@/db/connection";
 import { parseWhatsAppCostCursor, readUncertainWhatsAppAttempts } from "@/db/whatsapp-cost-reconciliation";
+import { formatMicrodollars } from "@/lib/whatsapp/cost-format";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
 import { verifiedSession } from "@/lib/workspace";
 
 type Props = PageProps<"/admin/whatsapp-usage/[workspaceId]">;
-
-const usd = new Intl.NumberFormat("en-US", {
-  style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6,
-});
-
-function formatMicros(micros: string) {
-  return usd.format(`${BigInt(micros)}e-6` as `${number}`);
-}
 
 async function UnresolvedCosts({ params, searchParams }: Props) {
   const [{ workspaceId }, session, { after }] = await Promise.all([params, verifiedSession(), searchParams]);
@@ -34,7 +27,7 @@ async function UnresolvedCosts({ params, searchParams }: Props) {
     <p>{report.name} · Oldest attempts first</p>
     <dl aria-label="Workspace unresolved totals">
       <dt>Unresolved attempts across all dates</dt><dd>{report.summary.uncertain_attempts}</dd>
-      <dt>Recorded reservations</dt><dd>{formatMicros(report.summary.reserved_micros)}</dd>
+      <dt>Recorded reservations</dt><dd>{formatMicrodollars(report.summary.reserved_micros)}</dd>
       <dt>Attempts without a reservation</dt><dd>{report.summary.unpriced_attempts}</dd>
     </dl>
     {report.attempts.length > 0 && <p>
@@ -46,7 +39,7 @@ async function UnresolvedCosts({ params, searchParams }: Props) {
         <time dateTime={attempt.occurred_at}>{attempt.occurred_at.replace("T", " ").replace("Z", " UTC")}</time>
         <p>{attempt.reserved_micros === null
           ? "No recorded reservation"
-          : `${formatMicros(attempt.reserved_micros)} reserved`}</p>
+          : `${formatMicrodollars(attempt.reserved_micros)} reserved`}</p>
         {attempt.price_version && <p>Rate version {attempt.price_version}</p>}
         {attempt.provider_request_id && <p>Provider request ID <code>{attempt.provider_request_id}</code></p>}
         <details><summary>Attempt reference</summary><code>{attempt.reference}</code></details>

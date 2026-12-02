@@ -4,13 +4,9 @@ import { Suspense } from "react";
 import { getConnection } from "@/db/connection";
 import { readUncertainWhatsAppCosts } from "@/db/whatsapp-cost-reconciliation";
 import { verifiedSession } from "@/lib/workspace";
+import { formatMicrodollars } from "@/lib/whatsapp/cost-format";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
 import { whatsappDailyBudget } from "@/lib/whatsapp/pricing";
-
-const currency = new Intl.NumberFormat("en-US", {
-  style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6,
-});
-const usd = (micros: number | string | bigint) => currency.format(Number(micros) / 1_000_000);
 
 async function Usage() {
   const session = await verifiedSession();
@@ -69,7 +65,7 @@ async function Usage() {
       {report.budgets.length === 0 ? <p>No configured WhatsApp workspaces.</p> : <ul>
         {report.budgets.map(row => <li key={row.workspaceId}>
           <strong>{row.name}</strong>
-          <p>{usd(row.recorded)} recorded · {row.limit === undefined ? "No valid budget configured" : `${usd(row.limit)} daily limit`}</p>
+          <p>{formatMicrodollars(row.recorded)} recorded · {row.limit === undefined ? "No valid budget configured" : `${formatMicrodollars(row.limit)} daily limit`}</p>
           {row.limit !== undefined && row.recorded >= BigInt(row.limit) && <p>Daily budget reached.</p>}
           {row.overReservation && <p>An attempt exceeded its reservation. New AI generation is blocked for the rest of the UTC day.</p>}
         </li>)}
@@ -80,7 +76,7 @@ async function Usage() {
         <h2>{row.business} · {row.assistant}</h2>
         <p>{row.model}{row.price_version ? ` · Rate version ${row.price_version}` : ""}</p>
         <p>{row.attempts} attempts · {row.input_tokens} input tokens · {row.output_tokens} output tokens</p>
-        <p>Estimated {usd(row.estimated)} · Reserved {usd(row.held)}</p>
+        <p>Estimated {formatMicrodollars(row.estimated)} · Reserved {formatMicrodollars(row.held)}</p>
         {row.unpriced > 0 && <p>{row.unpriced} attempts recorded without prices.</p>}
       </section>
     ))}
@@ -90,7 +86,7 @@ async function Usage() {
       {report.unresolved.length === 0 ? <p>No unresolved attempts.</p> : <ul>
         {report.unresolved.map(row => <li key={row.workspaceId}>
           <Link href={`/admin/whatsapp-usage/${row.workspaceId}`}>{row.name}</Link>
-          <p>{row.uncertain_attempts} uncertain attempts · {usd(row.reserved_micros)} reserved</p>
+          <p>{row.uncertain_attempts} uncertain attempts · {formatMicrodollars(row.reserved_micros)} reserved</p>
           {row.oldest_attempt_date && <p>Oldest attempt {row.oldest_attempt_date} UTC</p>}
           {row.unpriced_attempts > 0 && <p>{row.unpriced_attempts} attempts without a recorded reservation.</p>}
         </li>)}
