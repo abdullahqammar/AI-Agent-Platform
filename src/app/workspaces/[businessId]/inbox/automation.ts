@@ -12,6 +12,12 @@ export async function changeWhatsAppMode(business: string, agent: string, thread
   z.uuid().parse(thread);
   const mode = z.enum(["takeover", "resume"]).parse(form.get("mode"));
   const result = await asAssistantManager(business, async ({ tx, membershipId }) => {
+    if (mode === "resume") {
+      // Keep the service lock ahead of the conversation lock, as in worker dispatch.
+      const [service] = await tx.execute<{ whatsapp_suspended: boolean }>(sql`
+        select whatsapp_suspended from businesses where id=${business} for share`);
+      if (!service || service.whatsapp_suspended) return "suspended";
+    }
     const [current] = await tx.execute(sql`select c.needs_human,ch.external_account_id
       from conversations c join channel_connections ch on ch.business_id=c.business_id and ch.id=c.channel_id
       where c.business_id=${business} and c.id=${thread} and c.agent_id=${agent}

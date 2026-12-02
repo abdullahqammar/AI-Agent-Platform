@@ -224,6 +224,7 @@ async function Studio({ params, searchParams }: Props) {
           )}
           {query.staffNotice && <p role="alert">{query.staffNotice === "empty" ? "Enter a reply of up to 3,000 characters." : query.staffNotice === "suspended" ? "WhatsApp service is paused for this workspace." : query.staffNotice === "pending" ? "Wait for queued replies or reconcile uncertain delivery before closing this conversation." : query.staffNotice === "window" ? "A recent customer message is required to queue a WhatsApp reply." : "The assignment changed. Check the queue before replying."}</p>}
           {query.automation === "pending" && <p role="alert">Resolve pending delivery before resuming automation.</p>}
+          {query.automation === "suspended" && <p role="alert">WhatsApp service is paused. Automatic replies cannot resume until service is restored.</p>}
           {query.automation === "disabled" && <p role="alert">Automatic replies are disabled for this channel.</p>}
           {query.automation === "changed" && <p role="alert">The conversation changed. Check the current assignment.</p>}
           {data.selected?.closed_at ? <p>Resolved by staff</p> : data.selected?.provider === "whatsapp" ? (
