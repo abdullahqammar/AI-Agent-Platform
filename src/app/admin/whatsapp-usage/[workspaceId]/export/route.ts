@@ -10,10 +10,10 @@ export async function GET(request: Request, context: RouteContext<"/admin/whatsa
   const [{ workspaceId }, session] = await Promise.all([context.params, verifiedSession()]);
   const cursor = parseWhatsAppCostCursor(new URL(request.url).searchParams.get("after"));
   const notFound = () => new Response(null, { status: 404, headers: cacheHeaders });
-  if (!session || cursor === null || !z.uuid().safeParse(workspaceId).success ||
-      !configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).some(route => route.businessId === workspaceId)) return notFound();
+  if (!session || cursor === null || !z.uuid().safeParse(workspaceId).success) return notFound();
 
-  const report = await readUncertainWhatsAppAttempts(getConnection(), session.user.id, workspaceId, cursor);
+  const routeConfigured = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).some(route => route.businessId === workspaceId);
+  const report = await readUncertainWhatsAppAttempts(getConnection(), session.user.id, workspaceId, routeConfigured, cursor);
   if (!report) return notFound();
 
   return Response.json({

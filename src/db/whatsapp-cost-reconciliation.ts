@@ -31,13 +31,16 @@ export function readUncertainWhatsAppAttempts(
   client: ReturnType<typeof createConnection>,
   userId: string,
   workspaceId: string,
+  routeConfigured: boolean,
   cursor?: z.infer<typeof costCursor>,
 ) {
   return client.begin("read only", async tx => {
     const [admin] = await tx`select 1 from platform_admins where user_id=${userId}`;
     if (!admin) return null;
     await tx`select set_config('agentflow.business_id', ${workspaceId}, true)`;
-    const [workspace] = await tx<{ name: string }[]>`select name from businesses where id=${workspaceId}`;
+    const [workspace] = await tx<{ name: string }[]>`
+      select name from businesses where id=${workspaceId} and
+        (${routeConfigured} or exists(select 1 from managed_workspace_provisions where business_id=${workspaceId}))`;
     if (!workspace) return null;
     const attempts = await tx<{
       reference: string; model: string; price_version: string | null; reserved_micros: string | null; occurred_at: string; provider_request_id: string | null;

@@ -16,9 +16,9 @@ const usd = new Intl.NumberFormat("en-US", {
 async function UnresolvedCosts({ params, searchParams }: Props) {
   const [{ workspaceId }, session, { after }] = await Promise.all([params, verifiedSession(), searchParams]);
   const cursor = parseWhatsAppCostCursor(after);
-  if (!session || cursor === null || !z.uuid().safeParse(workspaceId).success ||
-      !configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).some(route => route.businessId === workspaceId)) notFound();
-  const report = await readUncertainWhatsAppAttempts(getConnection(), session.user.id, workspaceId, cursor);
+  if (!session || cursor === null || !z.uuid().safeParse(workspaceId).success) notFound();
+  const routeConfigured = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).some(route => route.businessId === workspaceId);
+  const report = await readUncertainWhatsAppAttempts(getConnection(), session.user.id, workspaceId, routeConfigured, cursor);
   if (!report) notFound();
 
   const workspacePath = `/admin/whatsapp-usage/${workspaceId}`;

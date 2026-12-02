@@ -161,6 +161,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
               {" · "}{workspace.assistantCount - workspace.publishedCount - workspace.disabledCount} enabled drafts
               {" · "}{workspace.disabledCount} disabled
             </p>}
+            {workspace.available && <p><Link href={`/admin/whatsapp-usage/${workspace.businessId}`}>Review unresolved AI costs</Link></p>}
             {workspace.available && <WorkspaceEntitlements businessId={workspace.businessId} entitlement={readEntitlement(workspace.businessId)} />}
             {workspace.available && (
               <form className="managed-service-control" action={changeManagedWhatsAppService.bind(null, workspace.businessId, page, requested.data)}>

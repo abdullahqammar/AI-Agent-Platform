@@ -851,8 +851,8 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           values(${randomUUID()},${a},${subject},${actor})`;
         assert.equal(await readWhatsAppOperations(client, user, [a, b]), null);
         assert.deepEqual(await readWhatsAppOperations(client, actor, []), []);
-        assert.equal(await readUncertainWhatsAppAttempts(client, subject, a), null);
-        const costs = await readUncertainWhatsAppAttempts(client, actor, a);
+        assert.equal(await readUncertainWhatsAppAttempts(client, subject, a, false), null);
+        const costs = await readUncertainWhatsAppAttempts(client, actor, a, false);
         assert.equal(costs?.attempts.length, 2);
         assert.equal(costs?.attempts[0].occurred_at.slice(0, 10), "2025-01-02");
         assert.equal(costs?.attempts[0].reserved_micros, "18");
@@ -860,9 +860,10 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.ok(costs);
         const cursor = parseWhatsAppCostCursor(`${costs.attempts[0].occurred_at}_${costs.attempts[0].reference}`);
         assert.ok(cursor);
-        assert.deepEqual((await readUncertainWhatsAppAttempts(client, actor, a, cursor))?.attempts, costs.attempts.slice(1));
+        assert.deepEqual((await readUncertainWhatsAppAttempts(client, actor, a, false, cursor))?.attempts, costs.attempts.slice(1));
         assert.equal(parseWhatsAppCostCursor("invalid"), null);
-        assert.equal((await readUncertainWhatsAppAttempts(client, actor, b))?.attempts.length, 0);
+        assert.equal(await readUncertainWhatsAppAttempts(client, actor, b, false), null);
+        assert.equal((await readUncertainWhatsAppAttempts(client, actor, b, true))?.attempts.length, 0);
         const [baseline] = (await readWhatsAppOperations(client, actor, [a]))!;
         const uncertainCreatedAt = new Date("2020-01-01T00:00:00Z");
         const uncertainMessage = randomUUID();
