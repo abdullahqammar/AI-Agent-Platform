@@ -16,13 +16,22 @@ async function Review({ params, searchParams }: Props) {
   const [{ businessId }, query] = await Promise.all([params, searchParams]);
   const findGap = query.gap !== undefined;
   const gap = z.uuid().safeParse(query.gap);
+  const assistant = typeof query.assistant === "string" && query.assistant.length > 0
+    ? z.uuid().safeParse(query.assistant) : undefined;
+  if (!findGap && assistant && !assistant.success) notFound();
+  const assistantId = !findGap ? assistant?.data : undefined;
   const status = query.status === "confirmed" || query.status === "dismissed" ? query.status : "pending";
   const page = !findGap && typeof query.page === "string" && /^[1-9][0-9]{0,7}$/.test(query.page) ? Number(query.page) : 1;
-  const pageLink = (target: number, filter = status) => `?status=${filter}&page=${target}`;
-  const rows = await asAssistantManager(businessId, ({ tx }) => tx.execute<{
-    id: string; thread: string; agent_id: string; assistant: string; excerpt: string | null; review: string;
-    reviewed_at: string | null; reviewer: string | null; faq_key: string | null;
-  }>(sql`
+  const pageLink = (target: number, filter = status) => {
+    const params = new URLSearchParams({ status: filter, page: String(target) });
+    if (assistantId) params.set("assistant", assistantId);
+    return "?" + params;
+  };
+  const { rows, assistants } = await asAssistantManager(businessId, async ({ tx }) => {
+    const rows = await tx.execute<{
+      id: string; thread: string; agent_id: string; assistant: string; excerpt: string | null; review: string;
+      reviewed_at: string | null; reviewer: string | null; faq_key: string | null;
+    }>(sql`
     with review_page as materialized (
       select s.id,s.business_id,s.created_at,c.id as thread,a.id as agent_id,a.name as assistant,
         left(m.body,240) as excerpt,s.review,
@@ -34,6 +43,7 @@ async function Review({ params, searchParams }: Props) {
       join agents a on a.business_id=c.business_id and a.id=c.agent_id
       left join business_memberships r on r.business_id=s.business_id and r.id=s.reviewed_by
       where s.business_id=${businessId}
+        ${assistantId ? sql`and a.id=${assistantId}` : sql``}
         and ${gap.success ? sql`s.id=${gap.data}` : findGap ? sql`false` : sql`s.review=${status}`}
       order by s.created_at desc,s.id desc limit ${pageSize + 1} offset ${(page - 1) * pageSize}
     ), linked_faqs as (
@@ -49,7 +59,11 @@ async function Review({ params, searchParams }: Props) {
     )
     select s.*,faq.library_key as faq_key from review_page s
     left join linked_faqs faq on faq.id=s.id
-    order by s.created_at desc,s.id desc`)).catch((error: unknown) => {
+    order by s.created_at desc,s.id desc`);
+    const assistants = findGap ? [] : await tx.execute<{ id: string; name: string }>(sql`
+      select id,name from agents where business_id=${businessId} order by name,id`);
+    return { rows, assistants };
+  }).catch((error: unknown) => {
     if (error instanceof TenantAccessDenied) notFound();
     throw error;
   });
@@ -61,6 +75,15 @@ async function Review({ params, searchParams }: Props) {
     {query.result === "invalid" && <p role="alert">Choose an available review action and try again.</p>}
     {query.result === "stale" && <p role="alert">This item changed after you opened it. Review the current item before submitting again.</p>}
     {findGap && <p><Link href={base + "/knowledge/review"}>Show all review items</Link></p>}
+    {!findGap && assistants.length > 1 && <form action={base + "/knowledge/review"} method="get">
+      <input name="status" type="hidden" value={status} />
+      <label htmlFor="review-assistant">Assistant</label>
+      <select id="review-assistant" name="assistant" defaultValue={assistantId ?? ""}>
+        <option value="">All assistants</option>
+        {assistants.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select>
+      <button type="submit">Filter review items</button>
+    </form>}
     {!findGap && <nav aria-label="Review status">
       {(Object.keys(states) as (keyof typeof states)[]).map(filter => <p key={filter}>
         <Link href={pageLink(1, filter)} aria-current={filter === status ? "page" : undefined}>{states[filter]}</Link>
@@ -80,7 +103,7 @@ async function Review({ params, searchParams }: Props) {
       {row.review === "confirmed" && <p>
         <Link href={`${base}/knowledge?compose=faq&gap=${row.id}#add-faq`}>Write an FAQ for this gap</Link>
       </p>}
-      <form action={reviewLearningSignal.bind(null, businessId, row.id, row.review, row.reviewed_at, page, findGap)}>
+      <form action={reviewLearningSignal.bind(null, businessId, row.id, row.review, row.reviewed_at, page, findGap, assistantId)}>
         {row.review === "pending" ? <>
           <button name="review" value="confirmed">Confirm knowledge gap</button>
           <button name="review" value="dismissed">Dismiss</button>
