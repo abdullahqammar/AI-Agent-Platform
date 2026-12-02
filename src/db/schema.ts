@@ -265,6 +265,8 @@ export const conversations = pgTable("conversations", {
   agentId: uuid("agent_id"),
   closedAt: instant("closed_at"),
 }, (t) => [
+  index("conversations_assistant_history_idx").on(t.businessId, t.agentId, t.createdAt, t.id)
+    .where(sql`${t.agentVersion} is not null`),
   unique().on(t.businessId, t.id),
   unique().on(t.businessId, t.id, t.channelId),
   foreignKey({ columns: [t.businessId, t.agentId, t.channelId], foreignColumns: [agentChannels.businessId, agentChannels.agentId, agentChannels.channelId], name: "conversation_agent_channel_fk" }),

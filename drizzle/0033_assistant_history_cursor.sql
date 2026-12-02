@@ -1,0 +1,1 @@
+CREATE INDEX "conversations_assistant_history_idx" ON "conversations" USING btree ("business_id","agent_id","created_at","id") WHERE "conversations"."agent_version" is not null;
