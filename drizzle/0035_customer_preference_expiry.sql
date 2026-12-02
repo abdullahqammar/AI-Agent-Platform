@@ -1,0 +1,1 @@
+CREATE INDEX "whatsapp_customer_preferences_expiry_idx" ON "whatsapp_customer_preferences" USING btree ("business_id","expires_at","id");

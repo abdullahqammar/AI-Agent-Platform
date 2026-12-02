@@ -295,6 +295,7 @@ export const whatsappCustomerPreferences = pgTable("whatsapp_customer_preference
   reviewedBy: uuid("reviewed_by").notNull(),
   expiresAt: instant("expires_at").notNull(),
 }, (t) => [
+  index("whatsapp_customer_preferences_expiry_idx").on(t.businessId, t.expiresAt, t.id),
   unique("whatsapp_customer_preference_scope").on(t.businessId, t.customerId, t.channelId, t.agentId),
   foreignKey({ name: "wa_preference_customer_tenant_fk", columns: [t.businessId, t.customerId],
     foreignColumns: [customers.businessId, customers.id] }),

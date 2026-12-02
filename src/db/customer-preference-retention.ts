@@ -9,7 +9,7 @@ export async function countExpiredCustomerPreferences(
       set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
     const [row] = await tx<{ expired: number }[]>`
       select count(*)::int as expired from whatsapp_customer_preferences
-      where business_id=${businessId} and expires_at<=now()`;
+      where business_id=${businessId} and expires_at<=statement_timestamp()`;
     return row.expired;
   });
 }
@@ -28,7 +28,7 @@ export async function purgeExpiredCustomerPreferences(
       return tx`
         with expired as (
           select id from whatsapp_customer_preferences
-          where business_id=${businessId} and expires_at<=clock_timestamp()
+          where business_id=${businessId} and expires_at<=statement_timestamp()
           order by expires_at,id limit 50 for update skip locked
         ), removed as (
           delete from whatsapp_customer_preferences p using expired
