@@ -515,6 +515,21 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
             .from(schema.whatsappAiAttempts).where(eq(schema.whatsappAiAttempts.sourceMessageId, source.id));
           assert.deepEqual(attempts, []);
         });
+        const reservationLocked = Promise.withResolvers<void>();
+        const releaseReservation = Promise.withResolvers<void>();
+        const reservationLock = client.begin(async tx => {
+          await tx`select pg_advisory_xact_lock(hashtextextended(${"whatsapp-automation:" + a}, 0))`;
+          reservationLocked.resolve();
+          await releaseReservation.promise;
+        });
+        try {
+          await Promise.race([reservationLocked.promise, reservationLock]);
+          await assert.rejects(prepareWhatsAppReply(client, route, source.id, model), { code: "55P03" });
+          assert.equal(requests, 0);
+        } finally {
+          releaseReservation.resolve();
+          await reservationLock;
+        }
         const results = await Promise.all([prepareWhatsAppReply(client, route, source.id, model),
           prepareWhatsAppReply(client, route, source.id, model)]);
         assert.equal(results.filter(result => result?.state === "queued").length, 1);
@@ -857,13 +872,14 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
 
     await t.test("managed service pause blocks queued work and credentials already being resolved", async () => {
       const actor = randomUUID();
-      // Use the previously provisioned channel with a credential binding and staff assignment.
+      // Use the exact staff thread verified by the outbound dispatch test.
       const [bound] = await withTenant(request, permission, ({ tx }) =>
-        tx.select({ id: schema.channelConnections.id, externalAccountId: schema.channelConnections.externalAccountId })
-          .from(schema.channelConnections)
-          .innerJoin(schema.conversations, eq(schema.conversations.channelId, schema.channelConnections.id))
-          .innerJoin(schema.conversationAssignments, eq(schema.conversationAssignments.conversationId, schema.conversations.id))
-          .limit(1));
+        tx.select({
+          id: schema.channelConnections.id, externalAccountId: schema.channelConnections.externalAccountId,
+          thread: schema.messages.conversationId,
+        }).from(schema.channelConnections)
+          .innerJoin(schema.messages, eq(schema.messages.channelId, schema.channelConnections.id))
+          .where(eq(schema.messages.externalMessageId, "wamid.synthetic-outbound")));
       assert.ok(bound);
       const route = { businessId: a, accountId: "12345", phoneNumberId: bound.externalAccountId, agentId: ownAgent };
       const jobs = [randomUUID(), randomUUID()];
@@ -894,9 +910,8 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         const uncertainCreatedAt = new Date("2020-01-01T00:00:00Z");
         const uncertainMessage = randomUUID();
         await withTenant(request, permission, async ({ tx, membershipId }) => {
-          const [thread] = await tx.select().from(schema.conversations).where(eq(schema.conversations.channelId, bound.id));
           for (const id of [...jobs, uncertainMessage]) {
-            await tx.insert(schema.messages).values({ id, businessId: a, channelId: bound.id, conversationId: thread.id,
+            await tx.insert(schema.messages).values({ id, businessId: a, channelId: bound.id, conversationId: bound.thread,
               direction: "outbound", body: "Pause test", staffMembershipId: membershipId });
             await tx.insert(schema.whatsappOutbox).values({ businessId: a, messageId: id,
               ...(id === uncertainMessage ? { state: "uncertain", createdAt: uncertainCreatedAt } : {}) });

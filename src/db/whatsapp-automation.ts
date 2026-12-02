@@ -16,7 +16,8 @@ export async function prepareWhatsAppReply(
   if (!agentId || !whatsappAutomationEnabled(route)) return;
   const key = model.resolveKey ? await model.resolveKey() : model.key;
   const claim = await client.begin(async tx => {
-    await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
+    await tx`select set_config('agentflow.business_id', ${route.businessId}, true),
+      set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
     const service = await lockWhatsAppService(tx, route.businessId);
     if (!service || service.suspended) return;
     await tx`select pg_advisory_xact_lock(hashtextextended(${"whatsapp-automation:" + route.businessId}, 0))`;
@@ -120,7 +121,8 @@ export async function prepareWhatsAppReply(
     ? costMicros({ input: reply.usage.inputTokens, output: reply.usage.outputTokens }, claim.price)
     : contacted ? null : 0;
   return client.begin(async tx => {
-    await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
+    await tx`select set_config('agentflow.business_id', ${route.businessId}, true),
+      set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
     const service = await lockWhatsAppService(tx, route.businessId);
     const [current] = await tx`select c.needs_human,c.automation_epoch,c.closed_at,a.active,
         a.access_generation,a.published_version=c.agent_version as current_version,
