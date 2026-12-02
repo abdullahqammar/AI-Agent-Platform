@@ -6,7 +6,7 @@ import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { asAssistantManager } from "../../assistant/store";
 
-export async function reviewLearningSignal(businessId: string, signalId: string, current: string, reviewedAt: string | null, page: number, form: FormData) {
+export async function reviewLearningSignal(businessId: string, signalId: string, current: string, reviewedAt: string | null, page: number, singleGap: boolean, form: FormData) {
   if (!z.uuid().safeParse(signalId).success) notFound();
   const state = z.enum(["pending", "confirmed", "dismissed"]);
   const expected = state.parse(current);
@@ -24,7 +24,7 @@ export async function reviewLearningSignal(businessId: string, signalId: string,
   });
   const path = `/workspaces/${businessId}/knowledge/review`;
   if (result === "saved") revalidatePath(path);
-  const query = new URLSearchParams({ status: expected, page: String(page) });
+  const query = new URLSearchParams(singleGap ? { gap: signalId } : { status: expected, page: String(page) });
   if (result !== "saved") query.set("result", result);
   redirect(path + "?" + query);
 }

@@ -80,7 +80,7 @@ async function Review({ params, searchParams }: Props) {
       {row.review === "confirmed" && <p>
         <Link href={`${base}/knowledge?compose=faq&gap=${row.id}#add-faq`}>Write an FAQ for this gap</Link>
       </p>}
-      <form action={reviewLearningSignal.bind(null, businessId, row.id, row.review, row.reviewed_at, page)}>
+      <form action={reviewLearningSignal.bind(null, businessId, row.id, row.review, row.reviewed_at, page, findGap)}>
         {row.review === "pending" ? <>
           <button name="review" value="confirmed">Confirm knowledge gap</button>
           <button name="review" value="dismissed">Dismiss</button>
