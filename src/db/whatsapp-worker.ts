@@ -130,33 +130,40 @@ export async function checkWhatsAppWorkerRoutes(
     return matches;
   });
 
+  let ready = 0;
   let credentialsUnavailable = 0;
-  if (options.checkCredentials) {
-    for (const { ref } of matched) {
-      const token = ref ? await resolveWhatsAppCredential(client, ref).catch(() => undefined) : undefined;
-      if (!token) credentialsUnavailable++;
-    }
-  }
   let invalidAssistantConfigurations = 0;
   let missingModelRates = 0;
   let budgetsBelowReservation = 0;
   for (const match of matched) {
-    if (!match.generation) continue;
-    const config = whatsappAssistantConfig(match.settings, match.managed);
-    if (!config) {
-      invalidAssistantConfigurations++;
-      continue;
+    let credentialMissing = false;
+    if (options.checkCredentials) {
+      const token = match.ref ? await resolveWhatsAppCredential(client, match.ref).catch(() => undefined) : undefined;
+      credentialMissing = !token;
+      if (credentialMissing) credentialsUnavailable++;
     }
-    const price = whatsappModelRate(config.model);
-    if (!price) {
-      missingModelRates++;
-      continue;
+    if (match.generation) {
+      const config = whatsappAssistantConfig(match.settings, match.managed);
+      if (!config) {
+        invalidAssistantConfigurations++;
+        continue;
+      }
+      const price = whatsappModelRate(config.model);
+      if (!price) {
+        missingModelRates++;
+        continue;
+      }
+      const budget = whatsappDailyBudget(match.businessId);
+      if (budget === undefined) continue; // The CLI reports missing workspace budgets separately.
+      if (budget < whatsappReservationMicros(price)) {
+        budgetsBelowReservation++;
+        continue;
+      }
     }
-    const budget = whatsappDailyBudget(match.businessId);
-    if (budget !== undefined && budget < whatsappReservationMicros(price)) budgetsBelowReservation++;
+    if (!match.paused && !match.automationBlocked && !credentialMissing) ready++;
   }
   return {
-    ready: matched.filter(match => !match.paused).length,
+    ready,
     paused: matched.filter(match => match.paused).length,
     unmatched: routes.length - matched.length,
     automationBlocked: matched.filter(match => match.automationBlocked).length,
