@@ -9,7 +9,8 @@ export async function purgeExpiredCustomerPreferences(
   for (const businessId of new Set(workspaceIds)) {
     if (signal?.aborted) break;
     const removed = await client.begin(async tx => {
-      await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
+      await tx`select set_config('agentflow.business_id', ${businessId}, true),
+        set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
       return tx`
         with expired as (
           select id from whatsapp_customer_preferences

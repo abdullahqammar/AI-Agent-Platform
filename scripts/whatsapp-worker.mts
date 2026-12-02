@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { setTimeout as sleep } from "node:timers/promises";
 import { readPlatformOpenAIKey } from "../src/db/platform-ai-credentials.ts";
 import { purgeExpiredCustomerPreferences } from "../src/db/customer-preference-retention.ts";
@@ -16,8 +17,28 @@ const allowSend = process.env.AGENTFLOW_WHATSAPP_WORKER_SEND === "true";
 const allowModel = process.env.AGENTFLOW_WHATSAPP_WORKER_GENERATE === "true";
 
 const mode = process.argv[2];
-if (process.argv.length !== 3 || (mode !== "--run" && mode !== "--check")) {
-  console.error("Specify --run or --check.");
+if (mode === "--purge-expired") {
+  const workspace = z.uuid().safeParse(process.argv[3]);
+  if (process.argv.length !== 4 || !workspace.success ||
+      process.env.AGENTFLOW_PURGE_EXPIRED_CUSTOMER_PREFERENCES !== "true" || !preferenceRetentionDays()) {
+    console.error("Expired preference cleanup requires one workspace ID and an enabled retention policy.");
+    process.exitCode = 1;
+  } else {
+    try {
+      const client = createConnection();
+      try {
+        const purged = await purgeExpiredCustomerPreferences(client, [workspace.data]);
+        console.log("Expired customer preferences removed.", { purged });
+      } finally {
+        await client.end();
+      }
+    } catch {
+      console.error("Could not clean up expired customer preferences.");
+      process.exitCode = 1;
+    }
+  }
+} else if (process.argv.length !== 3 || (mode !== "--run" && mode !== "--check")) {
+  console.error("Specify --run, --check, or --purge-expired with a workspace ID.");
   process.exitCode = 1;
 } else if (configuration === null) {
   console.error("WhatsApp route configuration is invalid. Check the deployed route list.");
