@@ -11,10 +11,12 @@ import { assign } from "./actions";
 type Props = PageProps<"/workspaces/[businessId]/inbox">;
 
 const pageSize = 40;
+const inboxFilters = { all: "All open", unassigned: "Unassigned", mine: "Assigned to me" } as const;
 const inboxCursor = z.tuple([z.iso.datetime({ precision: 6 }).refine(value => !value.startsWith("0000")), z.uuid()]);
 
 async function Inbox({ params, searchParams }: Props) {
-  const [{ businessId }, { assignment, after }] = await Promise.all([params, searchParams]);
+  const [{ businessId }, { assignment, after, view }] = await Promise.all([params, searchParams]);
+  const filter = view === "unassigned" || view === "mine" ? view : "all";
   const parsed = typeof after === "string" && after.length === 64 ? inboxCursor.safeParse(after.split("_")) : undefined;
   if (after !== undefined && !parsed?.success) notFound();
   const cursor = parsed?.data;
@@ -35,6 +37,8 @@ async function Inbox({ params, searchParams }: Props) {
           and assignment.conversation_id=c.id and assignment.ended_at is null
         left join business_memberships staff on staff.business_id=c.business_id and staff.id=assignment.membership_id
         where c.business_id=${businessId} and (c.needs_human or (ch.provider='whatsapp' and c.closed_at is null)) and c.agent_version is not null
+        ${filter === "unassigned" ? sql`and c.needs_human and assignment.id is null`
+          : filter === "mine" ? sql`and c.needs_human and assignment.membership_id=${membershipId}` : sql``}
         ${cursor ? sql`and (c.created_at,c.id)>(${cursor[0]}::timestamptz,${cursor[1]}::uuid)` : sql``}
         order by c.created_at,c.id limit ${pageSize + 1}`);
     const received = await tx.select({
@@ -53,6 +57,13 @@ async function Inbox({ params, searchParams }: Props) {
   });
   const last = rows[pageSize - 1];
   const next = rows.length > pageSize ? `${last.opened_at}_${last.id}` : null;
+  const href = (view: keyof typeof inboxFilters, after?: string) => {
+    const path = `/workspaces/${businessId}/inbox`;
+    const query = new URLSearchParams();
+    if (view !== "all") query.set("view", view);
+    if (after) query.set("after", after);
+    return query.size ? `${path}?${query}` : path;
+  };
   const returnCursor = cursor?.join("_");
   return <main className="assistant-studio">
     <Link href={`/dashboard?businessId=${businessId}`}>Workspace overview</Link>
@@ -60,12 +71,17 @@ async function Inbox({ params, searchParams }: Props) {
     {assignment === "busy" && <p role="alert">The assignment update timed out. Check the current assignment and try again.</p>}
     {assignment === "changed" && <p role="alert">The assignment changed. Check who is currently assigned.</p>}
     {assignment === "invalid" && <p role="alert">Choose an available assignment action and try again.</p>}
+    <nav aria-label="Conversation queue">
+      {(Object.keys(inboxFilters) as (keyof typeof inboxFilters)[]).map(view => <p key={view}>
+        <Link aria-current={view === filter ? "page" : undefined} href={href(view)}>{inboxFilters[view]}</Link>
+      </p>)}
+    </nav>
     {rows.length === 0 && <p>No open conversations on this page.</p>}
     {rows.slice(0, pageSize).map(row => <section key={row.id}>
       <h2><Link href={`/workspaces/${businessId}/assistant?agent=${row.agent_id}&thread=${row.id}`}>{row.customer}</Link></h2>
       <p>{row.assistant} · {row.provider === "whatsapp" ? "WhatsApp" : row.test_mode ? "Test conversation" : "Published conversation"}</p>
       <p>{row.membership_id ? "Assigned to " + (row.assignee ?? "a workspace member") : row.needs_human ? "Unassigned" : "Automatic mode"}</p>
-      {row.needs_human && <form action={assign.bind(null, businessId, row.id, returnCursor)}>
+      {row.needs_human && <form action={assign.bind(null, businessId, row.id, returnCursor, filter)}>
         {row.assignment_id && <input type="hidden" name="assignment" value={row.assignment_id} />}
         {row.membership_id
           ? row.can_release && <button name="action" value="release">Release assignment</button>
@@ -73,8 +89,8 @@ async function Inbox({ params, searchParams }: Props) {
       </form>}
     </section>)}
     {(returnCursor || next) && <nav aria-label="Conversation pages">
-      {returnCursor && <p><Link href={`/workspaces/${businessId}/inbox`}>First page</Link></p>}
-      {next && <p><Link href={`?after=${encodeURIComponent(next)}`}>More conversations</Link></p>}
+      {returnCursor && <p><Link href={href(filter)}>First page</Link></p>}
+      {next && <p><Link href={href(filter, next)}>More conversations</Link></p>}
     </nav>}
     <section aria-labelledby="whatsapp-received">
       <h2 id="whatsapp-received">Received WhatsApp messages</h2>

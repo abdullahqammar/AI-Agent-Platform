@@ -6,7 +6,7 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { asAssistantManager } from "../assistant/store";
 
-export async function assign(business: string, thread: string, cursor: string | undefined, form: FormData) {
+export async function assign(business: string, thread: string, cursor: string | undefined, view: "all" | "unassigned" | "mine", form: FormData) {
   if (!z.uuid().safeParse(thread).success) notFound();
   const result = await asAssistantManager(business, async ({ tx, membershipId }) => {
     const requested = z.enum(["claim", "release"]).safeParse(form.get("action"));
@@ -44,6 +44,7 @@ export async function assign(business: string, thread: string, cursor: string | 
   const path = `/workspaces/${business}/inbox`;
   revalidatePath(path);
   const query = new URLSearchParams();
+  if (view !== "all") query.set("view", view);
   if (cursor) query.set("after", cursor);
   if (result !== "saved") query.set("assignment", result);
   redirect(query.size ? path + "?" + query : path);
