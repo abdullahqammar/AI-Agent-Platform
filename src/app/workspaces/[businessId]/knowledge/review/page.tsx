@@ -18,15 +18,25 @@ async function Review({ params, searchParams }: Props) {
   const pageLink = (target: number, filter = status) => `?status=${filter}&page=${target}`;
   const rows = await asAssistantManager(businessId, ({ tx }) => tx.execute<{
     id: string; thread: string; agent_id: string; assistant: string; excerpt: string | null; review: string;
-    reviewed_at: string | null; reviewer: string | null;
+    reviewed_at: string | null; reviewer: string | null; faq_key: string | null;
   }>(sql`
     select s.id,c.id as thread,a.id as agent_id,a.name as assistant,left(m.body,240) as excerpt,s.review,
-      to_char(s.reviewed_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as reviewed_at,r.display_name as reviewer
+      to_char(s.reviewed_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as reviewed_at,r.display_name as reviewer,faq.library_key as faq_key
     from assistant_learning_signals s
     join messages m on m.business_id=s.business_id and m.id=s.source_message_id
     join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
     join agents a on a.business_id=c.business_id and a.id=c.agent_id
     left join business_memberships r on r.business_id=s.business_id and r.id=s.reviewed_by
+    left join lateral (
+      select root.library_key from knowledge_documents root
+      where root.business_id=s.business_id and root.source_ref='workspace-faq:gap:' || s.id::text
+        and root.revision=1 and exists (
+          select 1 from knowledge_documents revision
+          where revision.business_id=root.business_id and revision.library_key=root.library_key
+            and revision.revision>root.retired_through
+        )
+      order by root.created_at desc,root.id desc limit 1
+    ) faq on true
     where s.business_id=${businessId} and s.review=${status}
     order by s.created_at desc,s.id desc limit ${pageSize + 1} offset ${(page - 1) * pageSize}`)).catch((error: unknown) => {
     if (error instanceof TenantAccessDenied) notFound();
@@ -53,6 +63,7 @@ async function Review({ params, searchParams }: Props) {
       </p>}
       {row.excerpt && <blockquote className="learning-excerpt">{row.excerpt}</blockquote>}
       <Link href={`${base}/assistant?agent=${row.agent_id}&thread=${row.thread}`}>Open source conversation</Link>
+      {row.faq_key && <p><Link href={`${base}/knowledge#source-${row.faq_key}`}>Open linked FAQ</Link></p>}
       {row.review === "confirmed" && <p>
         <Link href={`${base}/knowledge?compose=faq&gap=${row.id}#add-faq`}>Write an FAQ for this gap</Link>
       </p>}
