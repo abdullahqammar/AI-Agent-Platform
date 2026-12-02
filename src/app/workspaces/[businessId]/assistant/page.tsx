@@ -22,6 +22,9 @@ const measuredUsage = z.object({
   outputTokens: z.number().int().nonnegative(),
 });
 
+const messagePageSize = 50;
+const messageCursor = z.tuple([z.iso.datetime({ precision: 6 }).refine(value => !value.startsWith("0000")), z.uuid()]);
+
 type Props = PageProps<"/workspaces/[businessId]/assistant">;
 async function Studio({ params, searchParams }: Props) {
   const { businessId } = await params;
@@ -35,6 +38,11 @@ async function Studio({ params, searchParams }: Props) {
     .safeParse(query);
   if (!ids.success) notFound();
   const { agent, thread, version } = ids.data;
+  const before = query.beforeMessage;
+  const parsedCursor = typeof before === "string" && before.length === 64
+    ? messageCursor.safeParse(before.split("_")) : undefined;
+  if (before !== undefined && (!thread || !parsedCursor?.success)) notFound();
+  const cursor = parsedCursor?.data;
   const base = `/workspaces/${businessId}/assistant`;
   const data = await asAssistantManager(businessId, async ({ tx, membershipId }) => {
     const agents = await tx.execute(
@@ -53,10 +61,13 @@ async function Studio({ params, searchParams }: Props) {
     const selected = threads.find((t) => t.id === thread);
     const messages = selected
       ? await tx.execute(
-          sql`select m.id,m.direction,m.body,m.usage,m.knowledge_indexes,m.staff_membership_id,s.display_name,coalesce((select e.status::text from message_delivery_events e
+          sql`select m.id,m.direction,m.body,
+            to_char(m.occurred_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as message_at,m.usage,m.knowledge_indexes,m.staff_membership_id,s.display_name,coalesce((select e.status::text from message_delivery_events e
             where e.business_id=m.business_id and e.message_id=m.id
             order by case e.status when 'read' then 4 when 'delivered' then 3 when 'failed' then 2 when 'sent' then 1 else 0 end desc,
-              e.occurred_at desc limit 1),o.state) as whatsapp_state from messages m left join whatsapp_outbox o on o.business_id=m.business_id and o.message_id=m.id left join business_memberships s on s.business_id=m.business_id and s.id=m.staff_membership_id where m.conversation_id=${thread} order by m.occurred_at,m.id`,
+              e.occurred_at desc limit 1),o.state) as whatsapp_state from messages m left join whatsapp_outbox o on o.business_id=m.business_id and o.message_id=m.id left join business_memberships s on s.business_id=m.business_id and s.id=m.staff_membership_id where m.business_id=${businessId} and m.conversation_id=${thread}
+            ${cursor ? sql`and (m.occurred_at,m.id)<(${cursor[0]}::timestamptz,${cursor[1]}::uuid)` : sql``}
+            order by m.occurred_at desc,m.id desc limit ${messagePageSize + 1}`,
         )
       : [];
     const [assignment] = selected?.needs_human ? await tx.execute(sql`select id from conversation_assignments
@@ -85,6 +96,9 @@ async function Studio({ params, searchParams }: Props) {
   const config = assistantConfig.parse(enforceManagedModel(row ? (retired ? { ...settings, model: "qwen2.5:7b" } : settings) : businessTemplate, data.managed));
   const hasWithdrawnSource = config.knowledge.some(({ shared }) =>
     shared && data.facts.some(fact => fact.key === shared.key && fact.cutoff >= shared.revision));
+  const oldestShown = data.messages[messagePageSize - 1];
+  const olderMessages = data.messages.length > messagePageSize ? `${oldestShown.message_at}_${oldestShown.id}` : null;
+  const conversationPath = `${base}?agent=${agent}&thread=${thread}`;
   const formAction = act.bind(null, businessId);
   const staffAction = data.assignment && agent && thread ? respond.bind(null, businessId, agent, thread, String(data.assignment.id), randomUUID()) : undefined;
   const automationAction = agent && thread ? changeWhatsAppMode.bind(null, businessId, agent, thread) : undefined;
@@ -156,7 +170,11 @@ async function Studio({ params, searchParams }: Props) {
               {savedPreference && <button name="action" value="remove" formNoValidate>Remove preference</button>}
             </form>
           </details>}
-          {data.messages.map(m => {
+          {(cursor || olderMessages) && <nav aria-label="Conversation history">
+            {cursor && <Link href={conversationPath}>Latest messages</Link>}
+            {olderMessages && <Link href={`${conversationPath}&beforeMessage=${encodeURIComponent(olderMessages)}`}>Older messages</Link>}
+          </nav>}
+          {data.messages.slice(0, messagePageSize).reverse().map(m => {
             const isTestReply = data.selected?.test_mode === true && m.direction === "outbound" && !m.staff_membership_id;
             const usage = isTestReply ? measuredUsage.safeParse(m.usage).data : undefined;
             const sourceIndexes = isTestReply &&
