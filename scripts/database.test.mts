@@ -2,7 +2,7 @@ import { readPlatformOpenAIKey, setPlatformOpenAIKey } from "../src/db/platform-
 import { parseManagedWhatsAppAuditCursor, readManagedWhatsAppAudit } from "../src/db/managed-whatsapp-audit.ts";
 import { parseWhatsAppCostCursor, readUncertainWhatsAppAttempts, readUncertainWhatsAppCosts } from "../src/db/whatsapp-cost-reconciliation.ts";
 import { readWhatsAppOperations } from "../src/db/whatsapp-operations.ts";
-import { purgeExpiredCustomerPreferences } from "../src/db/customer-preference-retention.ts";
+import { countExpiredCustomerPreferences, purgeExpiredCustomerPreferences } from "../src/db/customer-preference-retention.ts";
 import { sealCredential } from "../src/lib/assistant/credential-vault.ts";
 import { resolveWhatsAppCredential, whatsappCredentialRef } from "../src/lib/whatsapp/credentials.ts";
 import assert from "node:assert/strict";
@@ -673,9 +673,12 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
             .where(eq(schema.whatsappCustomerPreferences.customerId,
               (await tx.select().from(schema.conversations).where(eq(schema.conversations.id, source.conversationId)))[0].customerId));
         });
+        assert.equal(await countExpiredCustomerPreferences(client, b), 0);
+        assert.equal(await countExpiredCustomerPreferences(client, a), 1);
         assert.equal(await purgeExpiredCustomerPreferences(client, [b]), 0);
         const sweeps = await Promise.all([purgeExpiredCustomerPreferences(client, [a]), purgeExpiredCustomerPreferences(client, [a])]);
         assert.equal(sweeps.reduce((total, count) => total + count, 0), 1);
+        assert.equal(await countExpiredCustomerPreferences(client, a), 0);
         await withTenant(request, permission, async ({ tx }) => {
           assert.equal((await tx.select().from(schema.whatsappCustomerPreferences)).length, 1);
           assert.equal((await tx.select().from(schema.messages).where(eq(schema.messages.id, gapSource.id))).length, 1);

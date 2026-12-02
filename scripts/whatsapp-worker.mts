@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { setTimeout as sleep } from "node:timers/promises";
 import { readPlatformOpenAIKey } from "../src/db/platform-ai-credentials.ts";
-import { purgeExpiredCustomerPreferences } from "../src/db/customer-preference-retention.ts";
+import { countExpiredCustomerPreferences, purgeExpiredCustomerPreferences } from "../src/db/customer-preference-retention.ts";
 import { preferenceRetentionDays } from "../src/lib/whatsapp/preferences.ts";
 import { createConnection } from "../src/db/connection.ts";
 import { checkWhatsAppWorkerRoutes, runWhatsAppCycle } from "../src/db/whatsapp-worker.ts";
@@ -19,16 +19,25 @@ const allowModel = process.env.AGENTFLOW_WHATSAPP_WORKER_GENERATE === "true";
 const mode = process.argv[2];
 if (mode === "--purge-expired") {
   const workspace = z.uuid().safeParse(process.argv[3]);
-  if (process.argv.length !== 4 || !workspace.success ||
-      process.env.AGENTFLOW_PURGE_EXPIRED_CUSTOMER_PREFERENCES !== "true" || !preferenceRetentionDays()) {
+  const dryRun = process.argv.length === 5 && process.argv[4] === "--dry-run";
+  if ((!dryRun && process.argv.length !== 4) || !workspace.success) {
+    console.error("Specify --purge-expired with one workspace ID and optional --dry-run.");
+    process.exitCode = 1;
+  } else if (!dryRun &&
+      (process.env.AGENTFLOW_PURGE_EXPIRED_CUSTOMER_PREFERENCES !== "true" || !preferenceRetentionDays())) {
     console.error("Expired preference cleanup requires one workspace ID and an enabled retention policy.");
     process.exitCode = 1;
   } else {
     try {
       const client = createConnection();
       try {
-        const purged = await purgeExpiredCustomerPreferences(client, [workspace.data]);
-        console.log("Expired customer preferences removed.", { purged });
+        if (dryRun) {
+          const expired = await countExpiredCustomerPreferences(client, workspace.data);
+          console.log("Expired customer preferences awaiting cleanup.", { expired });
+        } else {
+          const purged = await purgeExpiredCustomerPreferences(client, [workspace.data]);
+          console.log("Expired customer preferences removed.", { purged });
+        }
       } finally {
         await client.end();
       }
