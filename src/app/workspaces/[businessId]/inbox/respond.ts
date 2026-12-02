@@ -13,6 +13,7 @@ export async function respond(business: string, agent: string, thread: string, a
   if (body && !body.success) redirect(path + "&staffNotice=empty");
 
   const accepted = await asAssistantManager(business, async ({ tx, membershipId, staffName }) => {
+    await tx.execute(sql`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`);
     const [service] = await tx.execute(sql`select whatsapp_suspended from businesses where id=${business} for share`);
     const [held] = await tx.execute(sql`select c.channel_id,ch.provider from conversations c
       join conversation_assignments a on a.business_id=c.business_id and a.conversation_id=c.id
@@ -55,9 +56,13 @@ export async function respond(business: string, agent: string, thread: string, a
       values(${business},${membershipId},${"assistant.handoff." + action},${thread})`);
     return true;
   }).catch((error: unknown) => {
+    const cause = error instanceof Error ? error.cause : undefined;
+    const timeout = z.object({ code: z.enum(["55P03", "57014"]) });
+    if (timeout.safeParse(error).success || timeout.safeParse(cause).success) return "busy" as const;
     const serialization = z.object({ code: z.literal("40001") });
-    if (serialization.safeParse(error).success || serialization.safeParse(error instanceof Error && error.cause).success) return false;
+    if (serialization.safeParse(error).success || serialization.safeParse(cause).success) return false;
     throw error;
   });
-  redirect(path + (accepted === "suspended" ? "&staffNotice=suspended" : accepted === "window" ? "&staffNotice=window" : accepted === "pending" ? "&staffNotice=pending" : accepted ? "" : "&staffNotice=changed"));
+  const notice = accepted === true ? "" : `&staffNotice=${accepted || "changed"}`;
+  redirect(path + notice);
 }
