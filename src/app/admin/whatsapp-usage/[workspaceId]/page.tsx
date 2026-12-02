@@ -31,7 +31,7 @@ async function UnresolvedCosts({ params, searchParams }: Props) {
       <dt>Attempts without a reservation</dt><dd>{report.summary.unpriced_attempts}</dd>
     </dl>
     {report.attempts.length > 0 && <p>
-      <a href={`${workspacePath}/export${exportQuery}`} download>Download displayed attempts (JSON)</a>
+      <a href={`${workspacePath}/export${exportQuery}`} download>Download displayed attempts and workspace totals (JSON)</a>
     </p>}
     {report.attempts.length === 0 ? <p>No unresolved attempts.</p> : <ul className="whatsapp-received-list">
       {report.attempts.map(attempt => <li key={attempt.reference}>

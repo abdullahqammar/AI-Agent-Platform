@@ -21,6 +21,7 @@ export async function GET(request: Request, context: RouteContext<"/admin/whatsa
     currency: "USD",
     hasMore: report.hasMore,
     nextCursor: report.nextCursor,
+    workspaceTotals: report.summary,
     attempts: report.attempts,
   }, {
     headers: {
