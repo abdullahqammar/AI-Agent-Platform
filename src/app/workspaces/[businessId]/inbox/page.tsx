@@ -9,8 +9,8 @@ import { assign } from "./actions";
 
 type Props = PageProps<"/workspaces/[businessId]/inbox">;
 
-async function Inbox({ params }: Props) {
-  const { businessId } = await params;
+async function Inbox({ params, searchParams }: Props) {
+  const [{ businessId }, { assignment }] = await Promise.all([params, searchParams]);
   const { rows, received } = await asAssistantManager(businessId, async ({ tx, membershipId }) => {
     const rows = await tx.execute<{ id: string; agent_id: string; customer: string; assistant: string;
       test_mode: boolean; needs_human: boolean; provider: string; assignment_id: string | null; membership_id: string | null; assignee: string | null; can_release: boolean }>(
@@ -45,6 +45,9 @@ async function Inbox({ params }: Props) {
   return <main className="assistant-studio">
     <Link href={`/dashboard?businessId=${businessId}`}>Workspace overview</Link>
     <h1>Staff handoffs</h1>
+    {assignment === "busy" && <p role="alert">The assignment update timed out. Check the current assignment and try again.</p>}
+    {assignment === "changed" && <p role="alert">The assignment changed. Check who is currently assigned.</p>}
+    {assignment === "invalid" && <p role="alert">Choose an available assignment action and try again.</p>}
     {!rows.some(row => row.needs_human) && <p>No conversations awaiting staff.</p>}
     {rows.map(row => <section key={row.id}>
       <h2><Link href={`/workspaces/${businessId}/assistant?agent=${row.agent_id}&thread=${row.id}`}>{row.customer}</Link></h2>
@@ -61,7 +64,7 @@ async function Inbox({ params }: Props) {
       <h2 id="whatsapp-received">Received WhatsApp messages</h2>
       {received.length === 0 ? <p>No WhatsApp messages received yet.</p> : (
         <>
-          <p>Showing up to 25 messages. Reply from WhatsApp for now.</p>
+          <p>Showing up to 25 messages. Open an assigned conversation to queue a reply.</p>
           <ul className="whatsapp-received-list">
             {received.map(message => (
               <li key={message.id}>
