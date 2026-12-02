@@ -6,18 +6,27 @@ import { createConnection } from "../src/db/connection.ts";
 import { checkWhatsAppWorkerRoutes, runWhatsAppCycle } from "../src/db/whatsapp-worker.ts";
 import { whatsappAutomationEnabled } from "../src/lib/whatsapp/automation.ts";
 import { whatsappDailyBudget } from "../src/lib/whatsapp/pricing.ts";
-import { configuredRoutes } from "../src/lib/whatsapp/delivery.ts";
+import { readWhatsAppRouteConfiguration } from "../src/lib/whatsapp/delivery.ts";
 import { resolveWhatsAppCredential } from "../src/lib/whatsapp/credentials.ts";
 
-const routes = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).filter(route => route.agentId);
+const configuration = readWhatsAppRouteConfiguration(process.env.AGENTFLOW_WHATSAPP_ROUTES);
+const routes = (configuration ?? []).filter(route => route.agentId);
 const graphVersion = process.env.AGENTFLOW_WHATSAPP_GRAPH_VERSION;
 const allowSend = process.env.AGENTFLOW_WHATSAPP_WORKER_SEND === "true";
 const allowModel = process.env.AGENTFLOW_WHATSAPP_WORKER_GENERATE === "true";
 
 const mode = process.argv[2];
-if (process.argv.length !== 3 || (mode !== "--run" && mode !== "--check") || !routes.length ||
-    (allowSend && (!graphVersion || !/^v\d{1,3}\.\d{1,2}$/.test(graphVersion)))) {
-  console.error("Provide --run or --check and authorized route configuration. Sending requires a valid Graph API version.");
+if (process.argv.length !== 3 || (mode !== "--run" && mode !== "--check")) {
+  console.error("Specify --run or --check.");
+  process.exitCode = 1;
+} else if (configuration === null) {
+  console.error("WhatsApp route configuration is invalid. Check the deployed route list.");
+  process.exitCode = 1;
+} else if (!routes.length) {
+  console.error("Configure at least one authorized WhatsApp route with an assistant.");
+  process.exitCode = 1;
+} else if (allowSend && (!graphVersion || !/^v\d{1,3}\.\d{1,2}$/.test(graphVersion))) {
+  console.error("WhatsApp sending requires a valid Graph API version.");
   process.exitCode = 1;
 } else if (mode === "--check") {
   try {
