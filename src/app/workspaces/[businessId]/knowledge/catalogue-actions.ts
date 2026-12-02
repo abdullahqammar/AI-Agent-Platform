@@ -39,7 +39,14 @@ export async function changeCatalogueAccess(business: string, id: string, revisi
     if (action === "disconnect") {
       affected = await tx.execute(sql`select agent_id from agent_knowledge where business_id=${business} and document_id=${id} order by agent_id`);
     } else {
-      affected = [{ agent_id: agent.data }];
+      const [current] = await tx.execute<{ agent_id: string; granted: boolean }>(sql`
+        select a.id as agent_id,k.agent_id is not null as granted
+        from agents a left join agent_knowledge k
+          on k.business_id=a.business_id and k.agent_id=a.id and k.document_id=${id}
+        where a.business_id=${business} and a.id=${agent.data}`);
+      if (!current) return "changed";
+      if (current.granted === (action === "grant")) return "catalogueUnchanged";
+      affected = [current];
     }
     for (const row of affected) {
       const agent = String(row.agent_id);
