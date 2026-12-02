@@ -6,6 +6,7 @@ import { countExpiredCustomerPreferences, purgeExpiredCustomerPreferences } from
 import { sealCredential } from "../src/lib/assistant/credential-vault.ts";
 import { resolveWhatsAppCredential, whatsappCredentialRef } from "../src/lib/whatsapp/credentials.ts";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { eq, inArray } from "drizzle-orm";
@@ -505,6 +506,20 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
             assert.equal(cycle.failedRoutes, 0, gate);
             assert.equal((await checkWhatsAppWorkerRoutes(client, [route], { checkGeneration: true })).automationBlocked, 1, gate);
             assert.equal((await checkWhatsAppWorkerRoutes(client, [route])).automationBlocked, 0, gate);
+            const preflight = spawnSync(process.execPath, ["scripts/whatsapp-worker.mts", "--check"], {
+              env: {
+                ...process.env,
+                AGENTFLOW_WHATSAPP_ROUTES: JSON.stringify([route]),
+                AGENTFLOW_WHATSAPP_WORKER_SEND: "false",
+                AGENTFLOW_WHATSAPP_WORKER_GENERATE: "true",
+              },
+              encoding: "utf8",
+              timeout: 15000,
+            });
+            assert.ifError(preflight.error);
+            assert.equal(preflight.status, 1, gate);
+            assert.match(preflight.stdout, /automationBlocked: 1/);
+            assert.match(preflight.stdout, /unmatched: 0/);
           } finally {
             process.env[gate] = controls[gate];
           }
