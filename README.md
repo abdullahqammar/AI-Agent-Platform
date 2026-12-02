@@ -29,7 +29,7 @@ npm run lint
 npm run build
 ```
 
-With the development server running on localhost port 3000, run the HTTP integration suites:
+With a dedicated local test server running on localhost port 3000, run the full local suite with `npm test`. Other authentication traffic on that server can trigger rate limits during the HTTP tests. To run only the HTTP integration suites:
 
 ```sh
 npm run test:auth
