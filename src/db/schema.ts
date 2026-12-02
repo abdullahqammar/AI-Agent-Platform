@@ -265,6 +265,8 @@ export const conversations = pgTable("conversations", {
   agentId: uuid("agent_id"),
   closedAt: instant("closed_at"),
 }, (t) => [
+  index("conversations_open_inbox_idx").on(t.businessId, t.createdAt, t.id)
+    .where(sql`${t.closedAt} is null and ${t.agentVersion} is not null`),
   index("conversations_assistant_history_idx").on(t.businessId, t.agentId, t.createdAt, t.id)
     .where(sql`${t.agentVersion} is not null`),
   unique().on(t.businessId, t.id),

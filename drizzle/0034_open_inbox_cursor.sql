@@ -1,0 +1,1 @@
+CREATE INDEX "conversations_open_inbox_idx" ON "conversations" USING btree ("business_id","created_at","id") WHERE "conversations"."closed_at" is null and "conversations"."agent_version" is not null;

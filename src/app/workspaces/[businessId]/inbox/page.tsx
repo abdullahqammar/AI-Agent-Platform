@@ -36,7 +36,8 @@ async function Inbox({ params, searchParams }: Props) {
         left join conversation_assignments assignment on assignment.business_id=c.business_id
           and assignment.conversation_id=c.id and assignment.ended_at is null
         left join business_memberships staff on staff.business_id=c.business_id and staff.id=assignment.membership_id
-        where c.business_id=${businessId} and (c.needs_human or (ch.provider='whatsapp' and c.closed_at is null)) and c.agent_version is not null
+        where c.business_id=${businessId} and c.closed_at is null and c.agent_version is not null
+          and (c.needs_human or ch.provider='whatsapp')
         ${filter === "unassigned" ? sql`and c.needs_human and assignment.id is null`
           : filter === "mine" ? sql`and c.needs_human and assignment.membership_id=${membershipId}` : sql``}
         ${cursor ? sql`and (c.created_at,c.id)>(${cursor[0]}::timestamptz,${cursor[1]}::uuid)` : sql``}
