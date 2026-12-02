@@ -4,6 +4,7 @@ type Operations = {
   workspace_id: string;
   name: string;
   whatsapp_suspended: boolean;
+  managed: boolean;
   queued: number;
   oldest_queued_ms: number | null;
   uncertain_delivery: number;
@@ -27,7 +28,8 @@ export function readWhatsAppOperations(
     for (const workspaceId of new Set(workspaceIds)) {
       await tx`select set_config('agentflow.business_id', ${workspaceId}, true)`;
       const [row] = await tx<Operations[]>`
-        select b.id as workspace_id, b.name, b.whatsapp_suspended, outbound.*,
+        select b.id as workspace_id, b.name, b.whatsapp_suspended,
+          exists (select 1 from managed_workspace_provisions where business_id=b.id) as managed, outbound.*,
           recent_blocked.recent_blocked_replies, delivery.recent_failed_deliveries, generation.*
         from businesses b
         cross join lateral (

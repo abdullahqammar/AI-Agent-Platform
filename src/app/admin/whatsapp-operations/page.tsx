@@ -27,6 +27,9 @@ async function Operations() {
     {rows.map(row => <section key={row.workspace_id}>
       <h2>{row.name}</h2>
       <p>{row.whatsapp_suspended ? "WhatsApp processing paused" : "WhatsApp processing allowed"}</p>
+      {row.managed && <Link href={`/admin/managed-workspaces?workspace=${row.workspace_id}`}>
+        Manage WhatsApp for {row.name}
+      </Link>}
       <dl>
         <dt>Queued replies</dt><dd>{row.queued}</dd>
         {row.oldest_queued_ms !== null && <>

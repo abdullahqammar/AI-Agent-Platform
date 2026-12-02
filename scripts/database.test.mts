@@ -893,6 +893,8 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal(operations.length, 2);
         const own = operations.find(row => row.workspace_id === a)!;
         const other = operations.find(row => row.workspace_id === b)!;
+        assert.equal(own.managed, true);
+        assert.equal(other.managed, false);
         assert.equal(own.whatsapp_suspended, false);
         assert.equal(own.queued, baseline.queued + 2);
         assert.ok(Number.isFinite(own.oldest_queued_ms));
