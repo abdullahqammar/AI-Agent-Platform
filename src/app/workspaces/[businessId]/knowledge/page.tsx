@@ -18,6 +18,7 @@ const notices = new Map([
   ["faqSaved", "FAQ added."],
   ["retired", "Source retired."],
   ["restored", "Source restored as a new revision."],
+  ["gapUnavailable", "The source gap is unavailable or no longer confirmed. Return to Knowledge review before saving a linked FAQ."],
   ["changed", "This source changed. Review the latest revision before editing."],
   ["invalid", "Complete both fields before saving."],
 ]);

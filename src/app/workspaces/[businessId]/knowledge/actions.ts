@@ -27,10 +27,10 @@ export async function saveFact(business: string, key: string, previous: number, 
     const gapInput = form.get("gap");
     if (action === "createFaq" && gapInput !== null) {
       const gap = z.uuid().safeParse(gapInput);
-      if (!gap.success) return false;
+      if (!gap.success) return "gapUnavailable";
       const [confirmed] = await tx.execute(sql`select id from assistant_learning_signals
         where business_id=${business} and id=${gap.data} and review='confirmed' for share`);
-      if (!confirmed) return false;
+      if (!confirmed) return "gapUnavailable";
       sourceRef = `workspace-faq:gap:${gap.data}`;
     }
     const retired = latest && Number(latest.revision) <= Number(latest.retired_through);
@@ -55,6 +55,7 @@ export async function saveFact(business: string, key: string, previous: number, 
     if (conflict.safeParse(error).success || conflict.safeParse(error instanceof Error && error.cause).success) return false;
     throw error;
   });
+  if (saved === "gapUnavailable") redirect(path + "?notice=gapUnavailable");
   if (saved) {
     revalidatePath(path);
     revalidatePath(`/workspaces/${business}/assistant`);
