@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { z } from "zod";
 import { desc, eq, sql } from "drizzle-orm";
 import { TenantAccessDenied } from "@/db";
 import { whatsappInboundEvents } from "@/db/schema";
@@ -9,12 +10,19 @@ import { assign } from "./actions";
 
 type Props = PageProps<"/workspaces/[businessId]/inbox">;
 
+const pageSize = 40;
+const inboxCursor = z.tuple([z.iso.datetime({ precision: 6 }).refine(value => !value.startsWith("0000")), z.uuid()]);
+
 async function Inbox({ params, searchParams }: Props) {
-  const [{ businessId }, { assignment }] = await Promise.all([params, searchParams]);
+  const [{ businessId }, { assignment, after }] = await Promise.all([params, searchParams]);
+  const parsed = typeof after === "string" && after.length === 64 ? inboxCursor.safeParse(after.split("_")) : undefined;
+  if (after !== undefined && !parsed?.success) notFound();
+  const cursor = parsed?.data;
   const { rows, received } = await asAssistantManager(businessId, async ({ tx, membershipId }) => {
     const rows = await tx.execute<{ id: string; agent_id: string; customer: string; assistant: string;
-      test_mode: boolean; needs_human: boolean; provider: string; assignment_id: string | null; membership_id: string | null; assignee: string | null; can_release: boolean }>(
+      opened_at: string; test_mode: boolean; needs_human: boolean; provider: string; assignment_id: string | null; membership_id: string | null; assignee: string | null; can_release: boolean }>(
       sql`select c.id,c.agent_id,u.name as customer,a.name as assistant,c.test_mode,c.needs_human,ch.provider,
+        to_char(c.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as opened_at,
         assignment.id as assignment_id,assignment.membership_id,staff.display_name as assignee,
         (assignment.membership_id=${membershipId} or r.name='Owner') as can_release
         from conversations c
@@ -27,7 +35,8 @@ async function Inbox({ params, searchParams }: Props) {
           and assignment.conversation_id=c.id and assignment.ended_at is null
         left join business_memberships staff on staff.business_id=c.business_id and staff.id=assignment.membership_id
         where c.business_id=${businessId} and (c.needs_human or (ch.provider='whatsapp' and c.closed_at is null)) and c.agent_version is not null
-        order by c.created_at,c.id`);
+        ${cursor ? sql`and (c.created_at,c.id)>(${cursor[0]}::timestamptz,${cursor[1]}::uuid)` : sql``}
+        order by c.created_at,c.id limit ${pageSize + 1}`);
     const received = await tx.select({
       id: whatsappInboundEvents.id,
       sender: whatsappInboundEvents.sender,
@@ -42,24 +51,31 @@ async function Inbox({ params, searchParams }: Props) {
     if (error instanceof TenantAccessDenied) notFound();
     throw error;
   });
+  const last = rows[pageSize - 1];
+  const next = rows.length > pageSize ? `${last.opened_at}_${last.id}` : null;
+  const returnCursor = cursor?.join("_");
   return <main className="assistant-studio">
     <Link href={`/dashboard?businessId=${businessId}`}>Workspace overview</Link>
     <h1>Staff handoffs</h1>
     {assignment === "busy" && <p role="alert">The assignment update timed out. Check the current assignment and try again.</p>}
     {assignment === "changed" && <p role="alert">The assignment changed. Check who is currently assigned.</p>}
     {assignment === "invalid" && <p role="alert">Choose an available assignment action and try again.</p>}
-    {!rows.some(row => row.needs_human) && <p>No conversations awaiting staff.</p>}
-    {rows.map(row => <section key={row.id}>
+    {rows.length === 0 && <p>No open conversations on this page.</p>}
+    {rows.slice(0, pageSize).map(row => <section key={row.id}>
       <h2><Link href={`/workspaces/${businessId}/assistant?agent=${row.agent_id}&thread=${row.id}`}>{row.customer}</Link></h2>
       <p>{row.assistant} · {row.provider === "whatsapp" ? "WhatsApp" : row.test_mode ? "Test conversation" : "Published conversation"}</p>
       <p>{row.membership_id ? "Assigned to " + (row.assignee ?? "a workspace member") : row.needs_human ? "Unassigned" : "Automatic mode"}</p>
-      {row.needs_human && <form action={assign.bind(null, businessId, row.id)}>
+      {row.needs_human && <form action={assign.bind(null, businessId, row.id, returnCursor)}>
         {row.assignment_id && <input type="hidden" name="assignment" value={row.assignment_id} />}
         {row.membership_id
           ? row.can_release && <button name="action" value="release">Release assignment</button>
           : <button name="action" value="claim">Assign to me</button>}
       </form>}
     </section>)}
+    {(returnCursor || next) && <nav aria-label="Conversation pages">
+      {returnCursor && <p><Link href={`/workspaces/${businessId}/inbox`}>First page</Link></p>}
+      {next && <p><Link href={`?after=${encodeURIComponent(next)}`}>More conversations</Link></p>}
+    </nav>}
     <section aria-labelledby="whatsapp-received">
       <h2 id="whatsapp-received">Received WhatsApp messages</h2>
       {received.length === 0 ? <p>No WhatsApp messages received yet.</p> : (
