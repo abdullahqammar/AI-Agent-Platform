@@ -1057,6 +1057,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.deepEqual(olderPauses?.events.map(event => event.action), ["paused", "paused"]);
         const resumes = await readManagedWhatsAppAudit(client, actor, a, undefined, "resumed");
         assert.deepEqual(resumes?.events.map(event => event.action), ["resumed"]);
+        assert.equal(resumes?.events[0].channel_id, null);
       } finally {
         await client`delete from managed_workspace_service_events where business_id=${a} and actor_subject=${actor}`;
         await client`delete from managed_workspace_provisions where business_id=${a} and admin_subject=${actor}`;
@@ -1181,11 +1182,13 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         const results = await Promise.all([registerManagedWhatsAppChannel(client, actor, a, [route]),
           registerManagedWhatsAppChannel(client, actor, a, [route])]);
         assert.deepEqual(results.sort(), ["already-registered", "registered"]);
-        const records = await client`select id from managed_whatsapp_registration_events where business_id=${a} and actor_subject=${actor}`;
+        const records = await client`select id,channel_id from managed_whatsapp_registration_events where business_id=${a} and actor_subject=${actor}`;
         assert.deepEqual((await readManagedWhatsAppAudit(client, actor, a))?.events.map(event => event.action), ["registered"]);
         assert.equal(records.length, 1);
         const registrations = await readManagedWhatsAppAudit(client, actor, a, undefined, "registered");
         assert.deepEqual(registrations?.events.map(event => event.action), ["registered"]);
+        assert.equal(registrations?.events[0].channel_id, records[0].channel_id);
+        assert.ok(records[0].channel_id);
         await withTenant(request, permission, async ({ tx }) => {
           const [channel] = await tx.select().from(schema.channelConnections)
             .where(eq(schema.channelConnections.externalAccountId, phoneNumberId));

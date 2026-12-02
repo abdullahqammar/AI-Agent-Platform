@@ -50,6 +50,7 @@ async function WorkspaceAudit({ params, searchParams }: Props) {
           <strong>{labels[event.action]}</strong>
           <time dateTime={event.occurred_at}>{event.occurred_at.slice(0, 19).replace("T", " ") + " UTC"}</time>
           <details><summary>Operator ID</summary><code>{event.operator}</code></details>
+          {event.channel_id && <details><summary>Internal channel ID</summary><code>{event.channel_id}</code></details>}
         </li>)}
       </ul>
     )}

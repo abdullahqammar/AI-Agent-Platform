@@ -20,7 +20,7 @@ export async function GET(request: Request, context: RouteContext<"/admin/manage
   return Response.json({
     workspaceId: businessId,
     action: action ?? null,
-    events: audit.events.map(({ id, operator, action, occurred_at }) => ({ id, operator, action, occurred_at })),
+    events: audit.events.map(({ id, operator, action, occurred_at, channel_id }) => ({ id, operator, action, occurred_at, channel_id })),
     nextCursor: audit.nextCursor,
   }, {
     headers: {
