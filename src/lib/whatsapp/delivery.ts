@@ -66,11 +66,15 @@ export function decodeWhatsAppWebhook(body: Uint8Array) {
   }
 }
 
-export function configuredRoutes(value: string | undefined): WhatsAppRoute[] {
+export function readWhatsAppRouteConfiguration(value: string | undefined): WhatsAppRoute[] | null {
   try {
     const routes = routing.parse(JSON.parse(value ?? "[]"));
-    return new Set(routes.map(route => route.phoneNumberId)).size === routes.length ? routes : [];
+    return new Set(routes.map(route => route.phoneNumberId)).size === routes.length ? routes : null;
   } catch {
-    return [];
+    return null;
   }
+}
+
+export function configuredRoutes(value: string | undefined): WhatsAppRoute[] {
+  return readWhatsAppRouteConfiguration(value) ?? [];
 }

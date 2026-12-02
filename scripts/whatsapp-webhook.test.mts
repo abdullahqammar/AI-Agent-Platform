@@ -1,4 +1,4 @@
-import { configuredRoutes, decodeWhatsAppWebhook } from "../src/lib/whatsapp/delivery.ts";
+import { configuredRoutes, decodeWhatsAppWebhook, readWhatsAppRouteConfiguration } from "../src/lib/whatsapp/delivery.ts";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
@@ -72,6 +72,10 @@ test("delivery decoding keeps text messages and rejects malformed payloads", () 
   const route = { accountId: "12345", phoneNumberId: "98765", businessId: "73179cd5-eaf8-4cea-8f22-5cfa1742d201" };
   assert.deepEqual(configuredRoutes(JSON.stringify([route])), [route]);
   assert.deepEqual(configuredRoutes(JSON.stringify([route, route])), []);
+  assert.equal(readWhatsAppRouteConfiguration(JSON.stringify([route, route])), null);
+  assert.equal(readWhatsAppRouteConfiguration("{"), null);
+  assert.deepEqual(readWhatsAppRouteConfiguration(undefined), []);
+  assert.deepEqual(readWhatsAppRouteConfiguration("[]"), []);
 });
 
 

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getConnection } from "@/db/connection";
 import { readWhatsAppOperations } from "@/db/whatsapp-operations";
-import { configuredRoutes } from "@/lib/whatsapp/delivery";
+import { readWhatsAppRouteConfiguration } from "@/lib/whatsapp/delivery";
 import { verifiedSession } from "@/lib/workspace";
 
 const utc = new Intl.DateTimeFormat("en", {
@@ -14,8 +14,8 @@ async function Operations() {
   const session = await verifiedSession();
   if (!session) notFound();
 
-  const routes = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES);
-  const rows = await readWhatsAppOperations(getConnection(), session.user.id, routes.map(route => route.businessId));
+  const routes = readWhatsAppRouteConfiguration(process.env.AGENTFLOW_WHATSAPP_ROUTES);
+  const rows = await readWhatsAppOperations(getConnection(), session.user.id, (routes ?? []).map(route => route.businessId));
   if (rows === null) notFound();
 
   return <main className="assistant-studio">
@@ -24,7 +24,8 @@ async function Operations() {
     <p>Queue and lease status and delivery failures across workspaces with configured WhatsApp routes.</p>
     <p>Worker heartbeat and live provider health are unavailable here.</p>
     {rows === undefined && <p role="alert">Loading queue status timed out. Refresh to try again.</p>}
-    {rows?.length === 0 && <p>No workspaces have configured WhatsApp routes.</p>}
+    {rows && routes === null && <p role="alert">WhatsApp route configuration is invalid. Check the deployed route list.</p>}
+    {routes !== null && rows?.length === 0 && <p>No workspaces have configured WhatsApp routes.</p>}
     {rows?.map(row => <section key={row.workspace_id}>
       <h2>{row.name}</h2>
       <p>{row.whatsapp_suspended ? "WhatsApp processing paused" : "WhatsApp processing allowed"}</p>
