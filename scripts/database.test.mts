@@ -794,6 +794,16 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           });
           assert.equal(outcome, "blocked");
           assert.equal(sends, 0);
+          if (interruption === "preference-disabled") {
+            await withTenant(request, permission, async ({ tx }) => {
+              const [thread] = await tx.select().from(schema.conversations)
+                .where(eq(schema.conversations.id, source.conversationId));
+              assert.equal(thread.needsHuman, true);
+              const [job] = await tx.select().from(schema.whatsappOutbox)
+                .where(eq(schema.whatsappOutbox.messageId, prepared.messageId));
+              assert.equal(job.state, "blocked");
+            });
+          }
         }
 
         const invalidPolicy = { ...event, id: "wamid.invalid-managed-policy", sender: "1234567897" };

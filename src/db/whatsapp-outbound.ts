@@ -7,14 +7,16 @@ import type { WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
 import { sendWhatsAppText, type WhatsAppSendResult } from "../lib/whatsapp/send.ts";
 
 async function readCandidate(tx: TransactionSql, route: WhatsAppRoute, messageId: string, state: "queued" | "uncertain") {
+  const automationEnabled = whatsappAutomationEnabled(route);
   const [row] = await tx<{
     body: string | null; credential_ref: string | null; recipient: string;
-    personalized: boolean; eligible: boolean; automation_epoch: number;
+    personalized: boolean; eligible: boolean; automation_epoch: number; thread: string; policy_blocked: boolean;
   }[]>`
-      select c.automation_epoch,m.body, ch.credential_ref, ci.external_customer_id as recipient, o.preference_id is not null as personalized,
+      select c.id as thread,c.automation_epoch,m.body,
+        (o.source_message_id is not null and m.staff_membership_id is null and not ${automationEnabled}) as policy_blocked, ch.credential_ref, ci.external_customer_id as recipient, o.preference_id is not null as personalized,
         (c.closed_at is null and assistant.active and (
           (o.source_message_id is null and c.needs_human and staff.active and staff_role.name in ('Owner','Assistant manager') and assignment.id is not null)
-          or (o.source_message_id is not null and m.staff_membership_id is null and ${whatsappAutomationEnabled(route)}
+          or (o.source_message_id is not null and m.staff_membership_id is null and ${automationEnabled}
             and not c.needs_human and assistant.published_version=c.agent_version and m.access_generation=assistant.access_generation
             and o.source_message_id=(select latest.id from messages latest
               where latest.business_id=m.business_id and latest.conversation_id=c.id and latest.direction='inbound'
@@ -45,6 +47,13 @@ async function readCandidate(tx: TransactionSql, route: WhatsAppRoute, messageId
   return row;
 }
 
+async function handoffUnsentReply(tx: TransactionSql, businessId: string, thread: string) {
+  const [changed] = await tx`update conversations set needs_human=true,automation_epoch=automation_epoch+1
+    where business_id=${businessId} and id=${thread} and closed_at is null and not needs_human returning id`;
+  if (changed) await tx`insert into audit_events(business_id,action,target_id)
+    values(${businessId},'whatsapp.automation.handoff',${thread})`;
+}
+
 export async function dispatchWhatsAppReply(
   client: ReturnType<typeof createConnection>,
   route: WhatsAppRoute,
@@ -66,6 +75,7 @@ export async function dispatchWhatsAppReply(
     // Claim before I/O. A crash after the claim leaves an uncertain job, which is never auto-replayed.
     if (ready) await tx`update whatsapp_outbox set state='uncertain' where message_id=${messageId}`;
     else await tx`update whatsapp_outbox set state='blocked',preference_id=null,preference_expires_at=null where message_id=${messageId}`;
+    if (row.policy_blocked) await handoffUnsentReply(tx, route.businessId, row.thread);
     if (ready) return {
       epoch: service.epoch, body: String(row.body), credentialRef: String(row.credential_ref),
       recipient: row.recipient, personalized: row.personalized, automationEpoch: row.automation_epoch,
@@ -82,6 +92,12 @@ export async function dispatchWhatsAppReply(
     const service = await lockWhatsAppService(tx, route.businessId);
     if (!service || service.suspended || service.epoch !== job.epoch) return false;
     const candidate = await readCandidate(tx, route, messageId, "uncertain");
+    if (candidate?.policy_blocked && candidate.automation_epoch === job.automationEpoch) {
+      await handoffUnsentReply(tx, route.businessId, candidate.thread);
+      await tx`update whatsapp_outbox set state='blocked',preference_id=null,preference_expires_at=null
+        where business_id=${route.businessId} and message_id=${messageId} and state='uncertain'`;
+      return "blocked" as const;
+    }
     if (!candidate?.eligible || candidate.automation_epoch !== job.automationEpoch ||
         candidate.credential_ref !== job.credentialRef || candidate.recipient !== job.recipient || candidate.body !== job.body) return false;
     if (!job.personalized) return true;
@@ -97,12 +113,10 @@ export async function dispatchWhatsAppReply(
       for update of c`;
     if (!current) return false;
     if (current.language && preferenceRetentionDays() && preferredLanguages().has(current.language)) return true;
-    const [changed] = await tx`update conversations set needs_human=true,automation_epoch=automation_epoch+1
-      where id=${current.thread} and closed_at is null and not needs_human returning id`;
-    if (changed) await tx`insert into audit_events(business_id,action,target_id)
-      values(${route.businessId},'whatsapp.automation.handoff',${current.thread})`;
+    await handoffUnsentReply(tx, route.businessId, current.thread);
     return false;
   });
+  if (active === "blocked") return active;
   if (active && token) outcome = await sendWhatsAppText({
     phoneNumberId: route.phoneNumberId, recipient: job.recipient, body: job.body, messageId, token,
     graphVersion: options.graphVersion,
