@@ -401,7 +401,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         });
         assert.deepEqual(await checkWhatsAppWorkerRoutes(client, [
           route, { ...route, businessId: b }, { ...route, phoneNumberId: "99999" },
-        ]), { ready: 1, unmatched: 2, credentialsUnavailable: 0, invalidAssistantConfigurations: 0, missingModelRates: 0, budgetsBelowReservation: 0 });
+        ]), { ready: 1, paused: 0, unmatched: 2, credentialsUnavailable: 0, invalidAssistantConfigurations: 0, missingModelRates: 0, budgetsBelowReservation: 0 });
         assert.equal((await checkWhatsAppWorkerRoutes(client, [route], { checkCredentials: true })).credentialsUnavailable, 1);
         assert.equal((await checkWhatsAppWorkerRoutes(client, [route], { checkGeneration: true })).missingModelRates, 0);
         process.env.AGENTFLOW_WHATSAPP_AI_PRICES = "{}";
@@ -918,6 +918,10 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         try {
           await Promise.race([resolving.promise, dispatch.then(() => { throw new Error("Expected a claimed reply"); })]);
           assert.equal(await setManagedWhatsAppSuspension(client, actor, a, true), "suspended");
+          const pausedPreflight = await checkWhatsAppWorkerRoutes(client, [route]);
+          assert.equal(pausedPreflight.paused, 1);
+          assert.equal(pausedPreflight.ready, 0);
+          assert.equal(pausedPreflight.unmatched, 0);
           assert.equal(await setManagedWhatsAppSuspension(client, actor, a, true), "unchanged");
           assert.equal(await setManagedWhatsAppSuspension(client, actor, a, false), "resumed");
         } finally {

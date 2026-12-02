@@ -105,15 +105,17 @@ export async function checkWhatsAppWorkerRoutes(
 ) {
   const matched = await client.begin("read only", async tx => {
     await tx`select set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
-    const matches: { businessId: string; ref: string | null; generation: boolean; settings: unknown; managed: boolean }[] = [];
+    const matches: { businessId: string; ref: string | null; generation: boolean; settings: unknown; managed: boolean; paused: boolean }[] = [];
     for (const route of routes) {
       if (!route.agentId) continue;
       await tx`select set_config('agentflow.business_id', ${route.businessId}, true)`;
       const generation = Boolean(options.checkGeneration && whatsappAutomationEnabled(route));
-      const [match] = await tx<{ ref: string | null; settings: unknown; managed: boolean }[]>`
+      const [match] = await tx<{ ref: string | null; settings: unknown; managed: boolean; paused: boolean }[]>`
         select ch.credential_ref as ref,case when ${generation} then cfg.settings end as settings,
-          exists(select 1 from managed_workspace_provisions where business_id=ch.business_id) as managed
+          exists(select 1 from managed_workspace_provisions where business_id=ch.business_id) as managed,
+          b.whatsapp_suspended as paused
         from channel_connections ch
+        join businesses b on b.id=ch.business_id
         join agent_channels ac on ac.business_id=ch.business_id and ac.channel_id=ch.id
         join agents a on a.business_id=ac.business_id and a.id=ac.agent_id
         join agent_configurations cfg on cfg.business_id=a.business_id and cfg.agent_id=a.id and cfg.version=a.published_version
@@ -151,7 +153,8 @@ export async function checkWhatsAppWorkerRoutes(
     if (budget !== undefined && budget < whatsappReservationMicros(price)) budgetsBelowReservation++;
   }
   return {
-    ready: matched.length,
+    ready: matched.filter(match => !match.paused).length,
+    paused: matched.filter(match => match.paused).length,
     unmatched: routes.length - matched.length,
     credentialsUnavailable,
     invalidAssistantConfigurations,
