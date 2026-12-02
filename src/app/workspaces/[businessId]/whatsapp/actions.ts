@@ -11,6 +11,14 @@ import { withWorkspaceRoles } from "../assistant/store";
 
 const metaId = z.string().trim().regex(/^[0-9]{5,32}$/);
 
+function handleWriteTimeout(error: unknown) {
+  // Drizzle wraps errors from the underlying PostgreSQL statement.
+  const cause = error instanceof Error ? error.cause : undefined;
+  if (cause instanceof Error && "code" in cause &&
+      (cause.code === "55P03" || cause.code === "57014")) return "busy" as const;
+  throw error;
+}
+
 export async function saveWhatsAppSetup(businessId: string, form: FormData) {
   const path = `/workspaces/${businessId}/whatsapp`;
   const result = await withWorkspaceRoles(businessId, ["Owner"], async ({ tx, membershipId }) => {
@@ -28,13 +36,7 @@ export async function saveWhatsAppSetup(businessId: string, form: FormData) {
         values(${businessId},${membershipId},'whatsapp.setup.saved',${businessId})`);
     }
     return "saved";
-  }).catch((error: unknown) => {
-    // Drizzle wraps errors from the underlying PostgreSQL statement.
-    const cause = error instanceof Error ? error.cause : undefined;
-    if (cause instanceof Error && "code" in cause &&
-        (cause.code === "55P03" || cause.code === "57014")) return "busy" as const;
-    throw error;
-  });
+  }).catch(handleWriteTimeout);
   revalidatePath(path);
   redirect(`${path}?setup=${result}`);
 }
@@ -46,6 +48,7 @@ export async function saveWhatsAppCredential(businessId: string, channelId: stri
     const parsedAction = z.enum(["rotate", "revoke"]).safeParse(form.get("action"));
     if (!parsedAction.success) return "invalid";
     const action = parsedAction.data;
+    await tx.execute(sql`select set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`);
     const [channel] = await tx.execute<{ external_account_id: string }>(sql`
       select external_account_id from channel_connections where business_id=${businessId}
         and id=${channelId} and provider='whatsapp' for update`);
@@ -75,7 +78,7 @@ export async function saveWhatsAppCredential(businessId: string, channelId: stri
         values(${businessId},${membershipId},${"whatsapp.credential." + action},${channelId})`);
     }
     return action === "rotate" ? "saved" : "revoked";
-  });
+  }).catch(handleWriteTimeout);
   revalidatePath(path);
   redirect(`${path}?credential=${result}`);
 }
