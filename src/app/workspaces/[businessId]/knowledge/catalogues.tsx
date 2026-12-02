@@ -22,6 +22,7 @@ export async function catalogueView({tx,membershipId}: Context, business: string
 }
 
 export function Catalogues({business,data}:{business:string;data:Awaited<ReturnType<typeof catalogueView>>}) {
+  const grantKeys = new Set(data.grants.map(grant => `${grant.document_id}:${grant.agent_id}`));
   return <section><h2>Product catalogues</h2>
     {data.owner && <details><summary>Import a catalogue</summary>
       <form action={importCatalogue.bind(null,business,randomUUID())}>
@@ -35,7 +36,7 @@ export function Catalogues({business,data}:{business:string;data:Awaited<ReturnT
       {!source.disconnected && <>
         <p>Access applies immediately to draft tests and enabled assistants.</p>
         {data.agents.map(agent => {
-          const allowed = data.grants.some(g => g.document_id===source.id && g.agent_id===agent.id);
+          const allowed = grantKeys.has(`${source.id}:${agent.id}`);
           return <form key={agent.id} action={changeCatalogueAccess.bind(null,business,source.id,source.revision)}>
             <input type="hidden" name="agent" value={agent.id}/>
             {agent.name} · {allowed ? "Read access" : "No access"}{" "}
