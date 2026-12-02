@@ -12,6 +12,7 @@ export async function changeWhatsAppMode(business: string, agent: string, thread
   z.uuid().parse(thread);
   const mode = z.enum(["takeover", "resume"]).parse(form.get("mode"));
   const result = await asAssistantManager(business, async ({ tx, membershipId }) => {
+    await tx.execute(sql`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`);
     if (mode === "resume") {
       // Keep the service lock ahead of the conversation lock, as in worker dispatch.
       const [service] = await tx.execute<{ whatsapp_suspended: boolean }>(sql`
@@ -59,8 +60,11 @@ export async function changeWhatsAppMode(business: string, agent: string, thread
       values(${business},${membershipId},${"whatsapp.automation." + mode},${thread})`);
     return mode;
   }).catch((error: unknown) => {
+    const timeout = z.object({ code: z.enum(["55P03", "57014"]) });
+    const cause = error instanceof Error ? error.cause : undefined;
+    if (timeout.safeParse(error).success || timeout.safeParse(cause).success) return "busy";
     const retryable = z.object({ code: z.enum(["40001", "40P01"]) });
-    if (retryable.safeParse(error).success || retryable.safeParse(error instanceof Error && error.cause).success) return "changed";
+    if (retryable.safeParse(error).success || retryable.safeParse(cause).success) return "changed";
     throw error;
   });
   redirect(`/workspaces/${business}/assistant?agent=${agent}&thread=${thread}&automation=${result}`);
