@@ -31,7 +31,7 @@ function Fields({ title = "", body = "", faq = false }) {
 }
 async function Library({ params, searchParams }: Props) {
   const { businessId } = await params;
-  const { notice, compose } = await searchParams;
+  const { notice, compose, gap } = await searchParams;
   const message = typeof notice === "string" && notices.get(notice);
   const { facts, releases, drafts, catalogues } = await asAssistantManager(businessId, async (context) => {
     const { tx } = context;
@@ -71,6 +71,7 @@ async function Library({ params, searchParams }: Props) {
       <Fields /><button>Add fact</button></form></section>
     <details id="add-faq" open={compose === "faq" ? true : undefined}><summary>Add an FAQ</summary>
       <form action={saveFact.bind(null, businessId, randomUUID(), 0)}>
+        {compose === "faq" && typeof gap === "string" && <input type="hidden" name="gap" value={gap} />}
         <Fields faq /><button name="action" value="createFaq">Save FAQ</button>
       </form>
     </details>

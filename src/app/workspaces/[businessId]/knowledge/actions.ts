@@ -23,7 +23,16 @@ export async function saveFact(business: string, key: string, previous: number, 
     if ((latest?.revision ?? 0) !== previous) return false;
     if (!latest && action !== "save" && action !== "createFaq") return false;
     if (latest && action === "createFaq") return false;
-    const sourceRef = latest?.source_ref ?? (action === "createFaq" ? "workspace-faq" : "workspace-text");
+    let sourceRef = latest?.source_ref ?? (action === "createFaq" ? "workspace-faq" : "workspace-text");
+    const gapInput = form.get("gap");
+    if (action === "createFaq" && gapInput !== null) {
+      const gap = z.uuid().safeParse(gapInput);
+      if (!gap.success) return false;
+      const [confirmed] = await tx.execute(sql`select id from assistant_learning_signals
+        where business_id=${business} and id=${gap.data} and review='confirmed' for share`);
+      if (!confirmed) return false;
+      sourceRef = `workspace-faq:gap:${gap.data}`;
+    }
     const retired = latest && Number(latest.revision) <= Number(latest.retired_through);
     if (action === "restore" ? !retired : retired) return false;
     const title = action === "retire" ? String(latest.title) : fields.data!.title;

@@ -54,7 +54,7 @@ async function Review({ params, searchParams }: Props) {
       {row.excerpt && <blockquote className="learning-excerpt">{row.excerpt}</blockquote>}
       <Link href={`${base}/assistant?agent=${row.agent_id}&thread=${row.thread}`}>Open source conversation</Link>
       {row.review === "confirmed" && <p>
-        <Link href={`${base}/knowledge?compose=faq#add-faq`}>Write an FAQ for this gap</Link>
+        <Link href={`${base}/knowledge?compose=faq&gap=${row.id}#add-faq`}>Write an FAQ for this gap</Link>
       </p>}
       <form action={reviewLearningSignal.bind(null, businessId, row.id, row.review, row.reviewed_at, page)}>
         {row.review === "pending" ? <>
