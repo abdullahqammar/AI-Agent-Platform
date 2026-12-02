@@ -1,5 +1,5 @@
 import { readPlatformOpenAIKey, setPlatformOpenAIKey } from "../src/db/platform-ai-credentials.ts";
-import { readManagedWhatsAppAudit } from "../src/db/managed-whatsapp-audit.ts";
+import { parseManagedWhatsAppAuditCursor, readManagedWhatsAppAudit } from "../src/db/managed-whatsapp-audit.ts";
 import { parseWhatsAppCostCursor, readUncertainWhatsAppAttempts, readUncertainWhatsAppCosts } from "../src/db/whatsapp-cost-reconciliation.ts";
 import { readWhatsAppOperations } from "../src/db/whatsapp-operations.ts";
 import { purgeExpiredCustomerPreferences } from "../src/db/customer-preference-retention.ts";
@@ -1038,6 +1038,17 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         const audit = await readManagedWhatsAppAudit(client, actor, a);
         assert.deepEqual(audit?.events.map(event => event.action), ["resumed", "paused"]);
         assert.ok(audit?.events.every(event => event.operator === actor && event.occurred_at.endsWith("Z")));
+        await client`insert into managed_workspace_service_events(business_id,actor_subject,suspended,created_at)
+          select ${a},${actor},true,now() from generate_series(1,26)`;
+        const auditPage = await readManagedWhatsAppAudit(client, actor, a);
+        assert.equal(auditPage?.events.length, 25);
+        const olderCursor = parseManagedWhatsAppAuditCursor(auditPage?.nextCursor ?? undefined);
+        assert.ok(olderCursor);
+        const older = await readManagedWhatsAppAudit(client, actor, a, olderCursor);
+        assert.equal(older?.events.length, 3);
+        assert.equal(older?.nextCursor, null);
+        assert.equal(new Set([...auditPage!.events, ...older!.events].map(event => event.id)).size, 28);
+        assert.equal(parseManagedWhatsAppAuditCursor("invalid"), null);
       } finally {
         await client`delete from managed_workspace_service_events where business_id=${a} and actor_subject=${actor}`;
         await client`delete from managed_workspace_provisions where business_id=${a} and admin_subject=${actor}`;
