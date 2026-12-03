@@ -1060,6 +1060,21 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal(await readWhatsAppOperations(client, user, [a, b]), null);
         assert.deepEqual(await readWhatsAppOperations(client, actor, []), []);
         assert.equal(await readUncertainWhatsAppAttempts(client, subject, a, false), null);
+        const reportLocked = Promise.withResolvers<void>();
+        const releaseReport = Promise.withResolvers<void>();
+        const reportLock = client.begin(async tx => {
+          await tx`lock table public.whatsapp_ai_attempts in access exclusive mode`;
+          reportLocked.resolve();
+          await releaseReport.promise;
+        });
+        try {
+          await Promise.race([reportLocked.promise, reportLock]);
+          assert.equal(await readUncertainWhatsAppAttempts(client, actor, a, false), undefined);
+          assert.equal(await readUncertainWhatsAppAttempts(client, subject, a, false), null);
+        } finally {
+          releaseReport.resolve();
+          await reportLock;
+        }
         const costs = await readUncertainWhatsAppAttempts(client, actor, a, false);
         assert.equal(costs?.attempts.length, 4);
         assert.equal(costs?.attempts[0].occurred_at.slice(0, 10), "2025-01-02");

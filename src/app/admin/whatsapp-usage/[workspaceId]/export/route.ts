@@ -14,7 +14,8 @@ export async function GET(request: Request, context: RouteContext<"/admin/whatsa
 
   const routeConfigured = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).some(route => route.businessId === workspaceId);
   const report = await readUncertainWhatsAppAttempts(getConnection(), session.user.id, workspaceId, routeConfigured, cursor);
-  if (!report) return notFound();
+  if (report === null) return notFound();
+  if (!report) return new Response(null, { status: 503, headers: cacheHeaders });
 
   return Response.json({
     workspaceId,

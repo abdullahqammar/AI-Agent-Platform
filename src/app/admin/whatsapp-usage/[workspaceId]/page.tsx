@@ -16,7 +16,12 @@ async function UnresolvedCosts({ params, searchParams }: Props) {
   if (!session || cursor === null || !z.uuid().safeParse(workspaceId).success) notFound();
   const routeConfigured = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).some(route => route.businessId === workspaceId);
   const report = await readUncertainWhatsAppAttempts(getConnection(), session.user.id, workspaceId, routeConfigured, cursor);
-  if (!report) notFound();
+  if (report === null) notFound();
+  if (!report) return <main className="assistant-studio">
+    <Link href="/admin/whatsapp-usage">WhatsApp AI usage</Link>
+    <h1>Unresolved AI attempts</h1>
+    <p role="alert">The report timed out. Reload this page to try again.</p>
+  </main>;
 
   const workspacePath = `/admin/whatsapp-usage/${workspaceId}`;
   const exportQuery = cursor ? `?after=${encodeURIComponent(cursor.join("_"))}` : "";
