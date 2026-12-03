@@ -1095,8 +1095,27 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           assert.equal(pausedPreflight.paused, 1);
           assert.equal(pausedPreflight.ready, 0);
           assert.equal(pausedPreflight.unmatched, 0);
+          const runPreflight = () => spawnSync(process.execPath, ["scripts/whatsapp-worker.mts", "--check"], {
+            env: {
+              ...process.env,
+              AGENTFLOW_WHATSAPP_ROUTES: JSON.stringify([route]),
+              AGENTFLOW_WHATSAPP_WORKER_SEND: "false",
+              AGENTFLOW_WHATSAPP_WORKER_GENERATE: "false",
+            },
+            encoding: "utf8",
+            timeout: 15000,
+          });
+          const pausedCheck = runPreflight();
+          assert.ifError(pausedCheck.error);
+          assert.equal(pausedCheck.status, 1);
+          assert.match(pausedCheck.stdout, /ready: 0/);
+          assert.match(pausedCheck.stdout, /paused: 1/);
           assert.equal(await setManagedWhatsAppSuspension(client, actor, a, true), "unchanged");
           assert.equal(await setManagedWhatsAppSuspension(client, actor, a, false), "resumed");
+          const resumedCheck = runPreflight();
+          assert.ifError(resumedCheck.error);
+          assert.equal(resumedCheck.status, 0);
+          assert.match(resumedCheck.stdout, /ready: 1/);
           assert.equal(await setManagedWhatsAppSuspension(client, actor, a, true, initialEpoch), "service-stale");
         } finally {
           token.resolve("synthetic-token");
