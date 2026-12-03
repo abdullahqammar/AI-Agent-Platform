@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { createConnection } from "../src/db/connection.ts";
 import * as schema from "../src/db/schema.ts";
@@ -610,11 +610,17 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal(stats.recovered, 1);
         assert.equal(stats.generation, 0);
         assert.equal(requests, 1);
+        assert.equal((await runWhatsAppCycle(client, [route], {})).recovered, 0);
         await withTenant(request, permission, async ({ tx }) => {
           const [attempt] = await tx.select().from(schema.whatsappAiAttempts).where(eq(schema.whatsappAiAttempts.sourceMessageId, crashedSource.id));
           const [thread] = await tx.select().from(schema.conversations).where(eq(schema.conversations.id, crashedSource.conversationId));
           assert.equal(attempt.state, "uncertain");
           assert.equal(thread.needsHuman, true);
+          const audits = await tx.select({ id: schema.auditEvents.id }).from(schema.auditEvents).where(and(
+            eq(schema.auditEvents.targetId, thread.id),
+            eq(schema.auditEvents.action, "whatsapp.automation.lease_expired"),
+          ));
+          assert.equal(audits.length, 1);
         });
         const scheduled = { ...event, id: "wamid.automation-scheduled", sender: "1234567893" };
         await storeWhatsAppDelivery(client, [scheduled], [route]);

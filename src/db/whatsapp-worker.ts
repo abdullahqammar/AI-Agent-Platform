@@ -13,26 +13,30 @@ async function candidates(client: Client, route: WhatsAppRoute, dispatch: boolea
   return client.begin(async tx => {
     await tx`select set_config('agentflow.business_id', ${route.businessId}, true),
       set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
-    const expired = await tx`
-      select attempt.source_message_id,c.id as thread
-      from whatsapp_ai_attempts attempt
-      join messages m on m.business_id=attempt.business_id and m.id=attempt.source_message_id
-      join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
-      join channel_connections ch on ch.business_id=m.business_id and ch.id=m.channel_id
-      where attempt.business_id=${route.businessId} and ch.provider='whatsapp' and ch.external_account_id=${route.phoneNumberId}
-        and attempt.state='running' and attempt.lease_until<=clock_timestamp()
-      order by attempt.lease_until limit 10 for update of c skip locked`;
-    for (const row of expired) {
-      const [recovered] = await tx`update whatsapp_ai_attempts set state='uncertain'
-        where source_message_id=${row.source_message_id} and state='running' returning source_message_id`;
-      if (!recovered) continue;
-      await tx`update conversations set needs_human=true,automation_epoch=automation_epoch+1
-        where id=${row.thread} and closed_at is null and not needs_human`;
-      await tx`insert into audit_events(business_id,action,target_id)
-        values(${route.businessId},'whatsapp.automation.lease_expired',${row.thread})`;
-    }
+    const recovered = await tx`
+      with expired as (
+        select attempt.source_message_id,c.id as thread
+        from whatsapp_ai_attempts attempt
+        join messages m on m.business_id=attempt.business_id and m.id=attempt.source_message_id
+        join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
+        join channel_connections ch on ch.business_id=m.business_id and ch.id=m.channel_id
+        where attempt.business_id=${route.businessId} and ch.provider='whatsapp' and ch.external_account_id=${route.phoneNumberId}
+          and attempt.state='running' and attempt.lease_until<=statement_timestamp()
+        order by attempt.lease_until,attempt.source_message_id limit 10 for update of c skip locked
+      ), changed as (
+        update whatsapp_ai_attempts a set state='uncertain' from expired e
+        where a.business_id=${route.businessId} and a.source_message_id=e.source_message_id
+          and a.state='running' and a.lease_until<=statement_timestamp()
+        returning e.thread
+      ), handed_off as (
+        update conversations c set needs_human=true,automation_epoch=automation_epoch+1
+        where c.business_id=${route.businessId} and c.closed_at is null and not c.needs_human
+          and exists (select 1 from changed where thread=c.id)
+      )
+      insert into audit_events(business_id,action,target_id)
+      select ${route.businessId},'whatsapp.automation.lease_expired',thread from changed returning id`;
     const [service] = await tx`select whatsapp_suspended from businesses where id=${route.businessId}`;
-    if (!service || service.whatsapp_suspended) return { expired: expired.length, queued: [], inbound: [] };
+    if (!service || service.whatsapp_suspended) return { expired: recovered.length, queued: [], inbound: [] };
     const queued = dispatch ? await tx<{ id: string }[]>`
       select m.id from whatsapp_outbox o join messages m on m.business_id=o.business_id and m.id=o.message_id
       join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
@@ -61,7 +65,7 @@ async function candidates(client: Client, route: WhatsAppRoute, dispatch: boolea
         and not exists (select 1 from messages m join whatsapp_outbox job on job.message_id=m.id
           where m.conversation_id=c.id and job.state in ('queued','uncertain'))
       order by latest.occurred_at,latest.id limit 10` : [];
-    return { expired: expired.length, queued, inbound };
+    return { expired: recovered.length, queued, inbound };
   });
 }
 
