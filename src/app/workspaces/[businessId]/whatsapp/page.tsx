@@ -8,7 +8,7 @@ import { agents, businesses } from "@/db/schema";
 import { withWorkspaceRoles } from "../assistant/store";
 import { openCredential } from "@/lib/assistant/credential-vault";
 import { whatsappAutomationEnabled } from "@/lib/whatsapp/automation";
-import { whatsappCredentialRef, whatsappCredentialRevision } from "@/lib/whatsapp/credentials";
+import { whatsappCredentialRef, whatsappCredentialRevision, whatsappToken } from "@/lib/whatsapp/credentials";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
 import { saveWhatsAppCredential, saveWhatsAppSetup } from "./actions";
 
@@ -43,13 +43,18 @@ async function Setup({ params, searchParams }: Props) {
       from channel_connections c left join whatsapp_channel_credentials s
         on s.business_id=c.business_id and s.channel_id=c.id
       where c.business_id=${businessId} and c.provider='whatsapp' order by c.created_at,c.id`);
-    const channels = credentialRows.map(({ encrypted_key, key_version, credential_ref, ...channel }) => ({
-      ...channel,
-      referenced: credential_ref !== null,
-      revision: whatsappCredentialRevision(credential_ref, channel.stored ? { encrypted_key, key_version } : undefined),
-      encrypted: encrypted_key !== null,
-      readable: Boolean(encrypted_key && openCredential(whatsappCredentialRef(businessId, channel.id), { encrypted_key, key_version })),
-    }));
+    const channels = credentialRows.map(({ encrypted_key, key_version, credential_ref, ...channel }) => {
+      const value = encrypted_key ? openCredential(whatsappCredentialRef(businessId, channel.id), { encrypted_key, key_version }) : undefined;
+      const readable = whatsappToken.safeParse(value).success;
+      return {
+        ...channel,
+        referenced: credential_ref !== null,
+        revision: whatsappCredentialRevision(credential_ref, channel.stored ? { encrypted_key, key_version } : undefined),
+        encrypted: encrypted_key !== null,
+        readable,
+        invalidFormat: value !== undefined && !readable,
+      };
+    });
     return { business, channels };
   }).catch((error: unknown) => {
     if (error instanceof TenantAccessDenied) notFound();
@@ -113,7 +118,8 @@ async function Setup({ params, searchParams }: Props) {
                     ? "Automatic replies are enabled in configuration."
                     : "Automatic replies are disabled in configuration."}</span>}
                 {routedChannel && !routedChannel.readable && <span>{
-                  routedChannel.encrypted ? "The stored token cannot be decrypted. Check channel credentials."
+                  routedChannel.invalidFormat ? "The stored token format is invalid. Save a replacement in Channel credentials."
+                    : routedChannel.encrypted ? "The stored token cannot be decrypted. Check channel credentials."
                     : routedChannel.stored ? "The token is revoked in AgentFlow. Save a new token to restore sending."
                     : routedChannel.referenced ? "A deployment credential reference is present. Confirm its configuration with your onboarding representative."
                     : "Save a WhatsApp token under Channel credentials before sending replies."
@@ -142,7 +148,7 @@ async function Setup({ params, searchParams }: Props) {
           {credential === "unavailable" && <p role="alert">Credential encryption is unavailable.</p>}
           {manageable.map(channel => <section key={channel.id} className="channel-credential-entry">
             <h3>Phone number ID ending in {channel.phone.slice(-4)}</h3>
-            <p>{channel.encrypted ? (channel.readable ? "Encrypted credential stored and readable" : "Stored credential cannot be decrypted") : channel.stored ? "Revoked" : channel.referenced ? "Deployment credential reference present" : "No credential stored"}</p>
+            <p>{channel.encrypted ? (channel.readable ? "Encrypted credential stored and readable" : channel.invalidFormat ? "Stored credential format is invalid" : "Stored credential cannot be decrypted") : channel.stored ? "Revoked" : channel.referenced ? "Deployment credential reference present" : "No credential stored"}</p>
             {routeByPhone.has(channel.phone) && (
               <form action={saveWhatsAppCredential.bind(null, businessId, channel.id, channel.revision)}>
                 <label>New WhatsApp token<input type="password" name="token" required maxLength={2048} autoComplete="off" /></label>
