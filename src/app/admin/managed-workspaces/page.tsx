@@ -110,6 +110,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
     <h1>Managed workspaces</h1>
     <p>Ask the customer to sign in, open Your workspaces, and generate a managed setup code.</p>
     {result === "created" && <p role="status">Workspace created. The customer can open it from Your workspaces.</p>}
+    {result === "provisioning-busy" && <p role="alert">Workspace creation timed out. Retry with the same setup code if it is still valid.</p>}
     {result === "used" && <p role="status">This setup code has already been used.</p>}
     {result === "invalid" && <p role="alert">Check the workspace details, the customer’s email, and whether their code is still valid.</p>}
     {result === "suspended" && <p role="status">WhatsApp service paused. Queued replies were blocked.</p>}

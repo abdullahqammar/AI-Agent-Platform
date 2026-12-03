@@ -6,7 +6,7 @@ import { permissions } from "./permissions.ts";
 import { users, businesses, roles, memberships, rolePermissions, locations, auditEvents, managedWorkspaceProvisions, platformAdmins } from "./schema.ts";
 import { user as authUser } from "./auth-schema.ts";
 import { onboarding } from "../lib/validation.ts";
-import type { z } from "zod";
+import { z } from "zod";
 
 export const identityIssuer = "agentflow:better-auth";
 type Transaction = Parameters<Parameters<ReturnType<typeof drizzle>["transaction"]>[0]>[0];
@@ -69,6 +69,7 @@ export function workspaceDatabase(connection: ReturnType<typeof createConnection
       owner: { subject: string; nonce: string; expires: number; email: string },
       input: z.input<typeof onboarding>,
     ) => db.transaction(async tx => {
+      await tx.execute(sql`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`);
       const [admin] = await tx.select({ id: platformAdmins.userId }).from(platformAdmins)
         .where(eq(platformAdmins.userId, actor)).for("share");
       if (!admin) return { status: "denied" as const };
@@ -86,6 +87,13 @@ export function workspaceDatabase(connection: ReturnType<typeof createConnection
         requestId: owner.nonce, businessId, ownerSubject: account.id, adminSubject: actor,
       });
       return { status: "created" as const, businessId };
+    }).catch((error: unknown) => {
+      const cause = error instanceof Error ? error.cause : undefined;
+      const timeout = z.object({ code: z.enum(["55P03", "57014"]) });
+      if (timeout.safeParse(cause).success || timeout.safeParse(error).success) {
+        return { status: "provisioning-busy" as const };
+      }
+      throw error;
     }),
     identity: (subject: string) => db.transaction((tx) => ensureIdentity(tx, subject)),
     listMemberships: (subject: string) => db.transaction(async tx => {
