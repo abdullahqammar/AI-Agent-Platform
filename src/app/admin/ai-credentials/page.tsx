@@ -16,8 +16,9 @@ async function Credentials({ searchParams }: Props) {
   const credentials = await getConnection().begin("read only", async tx => {
     const [admin] = await tx`select 1 from platform_admins where user_id=${session.user.id}`;
     if (!admin) return null;
-    const [stored] = await tx<{ encrypted_key: string | null; key_version: string | null }[]>`
-      select encrypted_key,key_version from platform_ai_credentials where provider='openai'`;
+    const [stored] = await tx<{ encrypted_key: string | null; key_version: string | null; revision: string }[]>`
+      select encrypted_key,key_version,extract(epoch from updated_at)::text as revision
+      from platform_ai_credentials where provider='openai'`;
     const state = platformOpenAIKeyStatus(stored, process.env.AGENTFLOW_OPENAI_KEY);
     const history = await tx<{
       id: string; operator: string; operation: "rotate" | "revoke"; occurred_at: string;
@@ -27,7 +28,7 @@ async function Credentials({ searchParams }: Props) {
       from platform_ai_credential_events
       where provider='openai' and operation in ('rotate','revoke')
       order by created_at desc,id desc limit 25`;
-    return { state, history };
+    return { state, history, revision: stored?.revision ?? null };
   });
   if (!credentials) notFound();
   const model = configuredManagedModel();
@@ -50,12 +51,13 @@ async function Credentials({ searchParams }: Props) {
       {result === "revoked" && <p role="status">Key revoked for managed execution.</p>}
       {result === "unavailable" && <p role="alert">Credential encryption is unavailable. Check the server key configuration.</p>}
       {result === "busy" && <p role="alert">The credential change timed out. Check the current status and try again.</p>}
+      {result === "stale" && <p role="alert">The platform key changed after this page opened. Check the current status before trying again.</p>}
       {result === "invalid" && <p role="alert">Enter a valid provider key or confirm revocation.</p>}
-      <form action={changeOpenAIKey}>
+      <form action={changeOpenAIKey.bind(null, credentials.revision)}>
         <label>New provider key<input name="key" type="password" autoComplete="off" required maxLength={512} /></label>
         <button name="action" value="save">Save encrypted key</button>
       </form>
-      <form action={changeOpenAIKey}>
+      <form action={changeOpenAIKey.bind(null, credentials.revision)}>
         <label><input type="checkbox" name="confirm" required /> I understand managed AI requests will stop using this key.</label>
         <button name="action" value="revoke">Revoke platform key</button>
       </form>
