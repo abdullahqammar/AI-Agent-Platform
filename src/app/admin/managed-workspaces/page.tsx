@@ -35,21 +35,18 @@ function WorkspaceEntitlements({ businessId, entitlement }: { businessId: string
   </>;
 }
 
-async function ManagedWorkspaces({ searchParams }: Props) {
-  const session = await verifiedSession();
-  if (!session) notFound();
-  const { result, page: pageParam, workspace } = await searchParams;
-  const lookup = typeof workspace === "string" ? workspace.trim() : "";
-  const requested = z.uuid().safeParse(lookup);
-  const page = !lookup && typeof pageParam === "string" && /^[1-9][0-9]{0,7}$/.test(pageParam) ? Number(pageParam) : 1;
+async function readRegister(userId: string, page: number, workspaceId: string | undefined, invalidLookup: boolean) {
   const routes = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES);
   const routeByPhone = new Map(routes.map(route => [route.phoneNumberId, route]));
-  const register = await getConnection().begin("read only", async tx => {
-    const [admin] = await tx`select 1 from platform_admins where user_id=${session.user.id}`;
+  let authorized = false;
+  return getConnection().begin("isolation level repeatable read read only", async tx => {
+    await tx`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`;
+    const [admin] = await tx`select 1 from platform_admins where user_id=${userId}`;
     if (!admin) return null;
-    const provisioned = lookup && !requested.success ? [] : await tx<{ business_id: string; created_date: string }[]>`
+    authorized = true;
+    const provisioned = invalidLookup ? [] : await tx<{ business_id: string; created_date: string }[]>`
       select business_id,to_char(created_at at time zone 'UTC','YYYY-MM-DD') as created_date from managed_workspace_provisions
-      ${requested.success ? tx`where business_id=${requested.data}` : tx``}
+      ${workspaceId ? tx`where business_id=${workspaceId}` : tx``}
       order by created_at desc,business_id limit ${pageSize + 1} offset ${(page - 1) * pageSize}`;
     const rows = [];
     for (const provision of provisioned.slice(0, pageSize)) {
@@ -107,8 +104,27 @@ async function ManagedWorkspaces({ searchParams }: Props) {
         credentialCount: matched.filter(channel => channel.credential_ref_set).length });
     }
     return { workspaces: rows, hasNext: provisioned.length > pageSize };
+  }).catch((error: unknown) => {
+    if (authorized && error instanceof Error && "code" in error &&
+        (error.code === "55P03" || error.code === "57014")) return undefined;
+    throw error;
   });
-  if (!register) notFound();
+}
+
+async function ManagedWorkspaces({ searchParams }: Props) {
+  const session = await verifiedSession();
+  if (!session) notFound();
+  const { result, page: pageParam, workspace } = await searchParams;
+  const lookup = typeof workspace === "string" ? workspace.trim() : "";
+  const requested = z.uuid().safeParse(lookup);
+  const page = !lookup && typeof pageParam === "string" && /^[1-9][0-9]{0,7}$/.test(pageParam) ? Number(pageParam) : 1;
+  const register = await readRegister(session.user.id, page, requested.data, Boolean(lookup && !requested.success));
+  if (register === null) notFound();
+  if (!register) return <main className="assistant-studio managed-console">
+    <Link href="/admin">Platform administration</Link>
+    <h1>Managed workspaces</h1>
+    <p role="alert">The workspace register timed out. Reload this page to try again.</p>
+  </main>;
   const { workspaces, hasNext } = register;
   const readEntitlement = createWorkspaceEntitlementReader();
   return <main className="assistant-studio managed-console">
