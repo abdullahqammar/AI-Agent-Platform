@@ -60,17 +60,20 @@ async function readRegister(userId: string, page: number, workspaceId: string | 
         assistant_count: number;
         published_count: number;
         disabled_count: number;
-        channels: { phone: string; credential_ref_set: boolean; published_agent_ids: string[] }[];
+        channels: { phone: string; credential_ref_set: boolean; credential_revoked: boolean; published_agent_ids: string[] }[];
       }[]>`
         select b.name,b.whatsapp_setup as draft,b.whatsapp_suspended as suspended, b.whatsapp_service_epoch as service_epoch, stats.*,
           coalesce((
             select jsonb_agg(jsonb_build_object(
               'phone',ch.external_account_id,'credential_ref_set',ch.credential_ref is not null,
+              'credential_revoked',secret.channel_id is not null and secret.encrypted_key is null,
               'published_agent_ids',array(select a.id::text from agent_channels ac
                 join agents a on a.business_id=ac.business_id and a.id=ac.agent_id
                 where ac.business_id=ch.business_id and ac.channel_id=ch.id and a.active and a.published_version is not null)
             ))
-            from channel_connections ch where ch.business_id=b.id and ch.provider='whatsapp'
+            from channel_connections ch left join whatsapp_channel_credentials secret
+              on secret.business_id=ch.business_id and secret.channel_id=ch.id
+            where ch.business_id=b.id and ch.provider='whatsapp'
           ),'[]'::jsonb) as channels
         from businesses b
         cross join lateral (
@@ -101,7 +104,8 @@ async function readRegister(userId: string, page: number, workspaceId: string | 
         registrationTarget: readyAssistant && registrationRoute
           ? { accountId: registrationRoute.accountId, phoneNumberId: registrationRoute.phoneNumberId, agentId: registrationRoute.agentId }
           : undefined,
-        credentialCount: matched.filter(channel => channel.credential_ref_set).length });
+        credentialCount: matched.filter(channel => channel.credential_ref_set && !channel.credential_revoked).length,
+        revokedCredentialCount: matched.filter(channel => channel.credential_revoked).length });
     }
     return { workspaces: rows, hasNext: provisioned.length > pageSize };
   }).catch((error: unknown) => {
@@ -179,6 +183,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
             <time dateTime={workspace.createdDate}>{workspace.createdDate} UTC</time>
             {workspace.routeCount > 0 && <p>
               {workspace.routeCount} configured routes with published assistants · {workspace.credentialCount} credential references present
+              {workspace.revokedCredentialCount > 0 && ` · ${workspace.revokedCredentialCount} revoked`}
             </p>}
             {workspace.hasDraft && !workspace.draftRegistered && <p>{workspace.registrationTarget
               ? "WhatsApp route matched · channel registration pending"
