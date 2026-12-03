@@ -36,7 +36,8 @@ async function candidates(client: Client, route: WhatsAppRoute, dispatch: boolea
       insert into audit_events(business_id,action,target_id)
       select ${route.businessId},'whatsapp.automation.lease_expired',thread from changed returning id`;
     const [service] = await tx`select whatsapp_suspended from businesses where id=${route.businessId}`;
-    if (!service || service.whatsapp_suspended) return { expired: recovered.length, queued: [], inbound: [] };
+    if (!service) throw new Error("WhatsApp route workspace unavailable");
+    if (service.whatsapp_suspended) return { expired: recovered.length, queued: [], inbound: [] };
     const queued = dispatch ? await tx<{ id: string }[]>`
       select m.id from whatsapp_outbox o join messages m on m.business_id=o.business_id and m.id=o.message_id
       join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
