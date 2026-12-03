@@ -102,8 +102,9 @@ if (mode === "--purge-expired") {
           model: allowModel ? { resolveKey: () => readPlatformOpenAIKey(client), send: fetch } : undefined,
         });
         if (stats.recovered || stats.generation || stats.dispatch) console.log("WhatsApp worker progress.", stats);
+        if (shutdown.signal.aborted) break;
         if (process.env.AGENTFLOW_PURGE_EXPIRED_CUSTOMER_PREFERENCES === "true" && preferenceRetentionDays() &&
-            performance.now() >= nextRetentionSweep && !shutdown.signal.aborted) {
+            performance.now() >= nextRetentionSweep) {
           const { purged, failedWorkspaces } = await purgeExpiredCustomerPreferences(
             client, routes.map(route => route.businessId), shutdown.signal,
           );
@@ -113,23 +114,25 @@ if (mode === "--purge-expired") {
           }
           nextRetentionSweep = performance.now() + 60_000;
         }
+        if (shutdown.signal.aborted) break;
         if (stats.failedRoutes === routes.length) throw new Error("All worker routes failed");
         const now = performance.now();
         if (stats.failedRoutes) {
           nextHeartbeat = 0;
-          if (now >= nextDegradedNotice && !shutdown.signal.aborted) {
+          if (now >= nextDegradedNotice) {
             console.warn("WhatsApp worker route failures.", { failedRoutes: stats.failedRoutes, routes: routes.length });
             nextDegradedNotice = now + 60_000;
           }
         } else {
           nextDegradedNotice = 0;
-          if (now >= nextHeartbeat && !shutdown.signal.aborted) {
+          if (now >= nextHeartbeat) {
             console.log("WhatsApp worker polling healthy.");
             nextHeartbeat = now + 60_000;
           }
         }
         delay = 1000;
       } catch {
+        if (shutdown.signal.aborted) break;
         nextHeartbeat = 0;
         delay = Math.min(delay * 2, 30000);
         console.warn("WhatsApp worker cycle failed. Retrying polling.", { delay });
