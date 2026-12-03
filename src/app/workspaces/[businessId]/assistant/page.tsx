@@ -22,6 +22,17 @@ const measuredUsage = z.object({
   outputTokens: z.number().int().nonnegative(),
 });
 
+const whatsappDeliveryLabels = new Map([
+  ["queued", "Queued for sending"],
+  ["uncertain", "Delivery unconfirmed. Wait for a receipt before sending another reply."],
+  ["accepted", "Accepted by WhatsApp"],
+  ["sent", "Sent by WhatsApp"],
+  ["delivered", "Delivered"],
+  ["read", "Read"],
+  ["blocked", "Sending blocked"],
+  ["failed", "Delivery failed"],
+]);
+
 const messagePageSize = 50;
 const threadPageSize = 40;
 const historyCursor = z.tuple([z.iso.datetime({ precision: 6 }).refine(value => !value.startsWith("0000")), z.uuid()]);
@@ -193,6 +204,7 @@ async function Studio({ params, searchParams }: Props) {
               data.selected?.agent_version === row?.version && Array.isArray(m.knowledge_indexes)
               ? [...new Set(m.knowledge_indexes.filter(index => Number.isInteger(index) && index >= 0 && index < config.knowledge.length))]
               : [];
+            const deliveryLabel = whatsappDeliveryLabels.get(String(m.whatsapp_state));
             return (
             <Fragment key={String(m.id)}>
             <p className={m.direction === "inbound" ? "customer-message" : "assistant-message"}>
@@ -201,7 +213,7 @@ async function Studio({ params, searchParams }: Props) {
               </strong>{" "}
               {String(m.body)}
             </p>
-            {m.whatsapp_state ? <p className="muted">WhatsApp: {String(m.whatsapp_state)}</p> : null}
+            {deliveryLabel && <p className="muted">WhatsApp · {deliveryLabel}</p>}
             {usage && (
               <p className="version-model">
                 {modelCatalog[usage.model].label} · {usage.inputTokens} input tokens · {usage.outputTokens} output tokens
