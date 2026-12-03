@@ -341,7 +341,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         const [unresolved] = await tx.select().from(schema.whatsappOutbox).where(eq(schema.whatsappOutbox.messageId, ids[1]));
         assert.equal(unresolved.state, "uncertain");
       });
-      await Promise.all([storeWhatsAppReceipts(client, [receipt], [route]), storeWhatsAppReceipts(client, [receipt], [route])]);
+      await Promise.all([storeWhatsAppReceipts(client, [receipt, receipt], [route]), storeWhatsAppReceipts(client, [receipt], [route])]);
       await withTenant(request, permission, async ({ tx }) => {
         const [resolved] = await tx.select().from(schema.whatsappOutbox).where(eq(schema.whatsappOutbox.messageId, ids[1]));
         assert.equal(resolved.state, "accepted");

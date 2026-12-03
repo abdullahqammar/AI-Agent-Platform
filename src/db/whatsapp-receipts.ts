@@ -15,10 +15,14 @@ export async function writeWhatsAppReceipts(
   receipts: Receipt[],
   byPhone: ReadonlyMap<string, WhatsAppRoute>,
 ) {
+  const recorded = new Set<string>();
   let scopedBusinessId: string | undefined;
   for (const receipt of receipts) {
     const route = byPhone.get(receipt.phoneNumberId);
     if (!route || route.accountId !== receipt.accountId) continue;
+    const duplicateKey = JSON.stringify([receipt.phoneNumberId, receipt.providerMessageId, receipt.recipient,
+      receipt.messageId, receipt.state, receipt.occurredAt.getTime()]);
+    if (recorded.has(duplicateKey)) continue;
     if (scopedBusinessId !== route.businessId) {
       await tx.execute(sql`select set_config('agentflow.business_id', ${route.businessId}, true)`);
       scopedBusinessId = route.businessId;
@@ -45,5 +49,6 @@ export async function writeWhatsAppReceipts(
     await tx.execute(sql`insert into message_delivery_events(business_id,message_id,status,occurred_at,provider_event_id)
       values(${route.businessId},${message.id},${receipt.state},${receipt.occurredAt.toISOString()}::timestamptz,${key})
       on conflict(business_id,message_id,provider_event_id) do nothing`);
+    recorded.add(duplicateKey);
   }
 }
