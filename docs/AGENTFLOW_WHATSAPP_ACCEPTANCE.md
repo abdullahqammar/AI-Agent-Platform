@@ -12,6 +12,18 @@ After approving the retention policy, schedule expiry cleanup for each offboarde
 
 Use `GET /api/health/live` for process liveness and `GET /api/health/ready` for application readiness. Use the liveness endpoint for restart decisions so a database outage removes the app from traffic without forcing an application restart. The readiness probe checks expected migration entries and forced row-level security across all tenant tables defined with RLS. It also rejects a runtime role with superuser, database creation, role creation, replication or RLS bypass privileges. Expect HTTP 200 with a migrated database and HTTP 503 during an outage or when the database fails these checks. The response is uncached and reports only readiness status. Set the supervisor probe timeout to allow for database connection failure. Check the worker and provider separately.
 
+## Local webhook HTTP smoke test
+
+Build the app and start a dedicated local server with synthetic webhook bindings:
+
+```sh
+npm run build
+AGENTFLOW_WHATSAPP_VERIFY_TOKEN=synthetic-webhook-verify-token \
+AGENTFLOW_WHATSAPP_APP_SECRET=synthetic-webhook-signing-secret npm start
+```
+
+In another terminal, run `node scripts/smoke-whatsapp-webhook.mts`. The test sends requests only to localhost. It verifies the subscription challenge, signature handling, invalid JSON and oversized body rejection. It sends no WhatsApp messages and uses no customer records.
+
 ## Database restore exercise
 
 The local PostgreSQL 18.4 drill used a disposable instance, applied the repository migrations to a fresh database, seeded two synthetic businesses, and restored a custom-format dump into a separate empty database. The checks compared migration journals, recovered both fixture rows, confirmed forced row-level security and verified that the restricted runtime role saw zero businesses without tenant context and only its selected business with tenant context.
