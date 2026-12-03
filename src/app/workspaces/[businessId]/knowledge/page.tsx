@@ -33,12 +33,12 @@ function Fields({ title = "", body = "", faq = false }) {
     <label>{faq ? "Approved answer" : "Business information"}<textarea name="body" required rows={3} maxLength={6000} defaultValue={body} /></label>
   </>;
 }
-async function Library({ params, searchParams }: Props) {
-  const { businessId } = await params;
-  const { notice, compose, gap } = await searchParams;
-  const message = typeof notice === "string" && notices.get(notice);
-  const { facts, releases, drafts, catalogues } = await asAssistantManager(businessId, async (context) => {
+async function readLibrary(businessId: string) {
+  let authorized = false;
+  return asAssistantManager(businessId, async (context) => {
+    authorized = true;
     const { tx } = context;
+    await tx.execute(sql`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`);
     const facts = await latestFacts(tx, businessId);
     const releases = await tx.execute<{ id: string; name: string; version: number; key: string; revision: string }>(sql`
       select a.id,a.name,c.version,source->'shared'->>'key' as key,source->'shared'->>'revision' as revision
@@ -60,8 +60,24 @@ async function Library({ params, searchParams }: Props) {
     return { facts, releases, drafts, catalogues: await catalogueView(context, businessId) };
   }).catch(error => {
     if (error instanceof TenantAccessDenied) notFound();
+    const cause = error instanceof Error ? error.cause : undefined;
+    if (authorized && cause instanceof Error && "code" in cause &&
+        (cause.code === "55P03" || cause.code === "57014")) return undefined;
     throw error;
   });
+}
+
+async function Library({ params, searchParams }: Props) {
+  const { businessId } = await params;
+  const { notice, compose, gap } = await searchParams;
+  const message = typeof notice === "string" && notices.get(notice);
+  const library = await readLibrary(businessId);
+  if (!library) return <main className="assistant-studio">
+    <Link href={`/dashboard?businessId=${businessId}`}>Workspace overview</Link>
+    <h1>Business Connect</h1>
+    <p role="alert">Shared knowledge could not be loaded. Reload this page to try again.</p>
+  </main>;
+  const { facts, releases, drafts, catalogues } = library;
   const draftsBySource = Map.groupBy(drafts, draft => draft.key);
   const releasesBySource = Map.groupBy(releases, release => release.key);
   return <main className="assistant-studio">
