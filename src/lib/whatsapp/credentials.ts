@@ -1,9 +1,17 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { createConnection } from "../../db/connection.ts";
 import { openCredential } from "../assistant/credential-vault.ts";
 
 export const whatsappCredentialRef = (businessId: string, channelId: string) =>
   `agentflow/channels/${businessId}/${channelId}`;
+
+export function whatsappCredentialRevision(
+  ref: string | null,
+  stored: { encrypted_key: string | null; key_version: string | null } | undefined,
+) {
+  return createHash("sha256").update(JSON.stringify([ref, stored?.encrypted_key, stored?.key_version, Boolean(stored)])).digest("hex");
+}
 
 export async function resolveWhatsAppCredential(client: ReturnType<typeof createConnection>, ref: string): Promise<string | undefined> {
   const [prefix, type, businessId, channelId, extra] = ref.split("/");

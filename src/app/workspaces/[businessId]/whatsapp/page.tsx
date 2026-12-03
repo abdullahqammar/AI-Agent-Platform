@@ -8,7 +8,7 @@ import { agents, businesses } from "@/db/schema";
 import { withWorkspaceRoles } from "../assistant/store";
 import { openCredential } from "@/lib/assistant/credential-vault";
 import { whatsappAutomationEnabled } from "@/lib/whatsapp/automation";
-import { whatsappCredentialRef } from "@/lib/whatsapp/credentials";
+import { whatsappCredentialRef, whatsappCredentialRevision } from "@/lib/whatsapp/credentials";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
 import { saveWhatsAppCredential, saveWhatsAppSetup } from "./actions";
 
@@ -26,9 +26,9 @@ async function Setup({ params, searchParams }: Props) {
         and ${agents.active} and ${agents.publishedVersion} is not null)`,
     })
       .from(businesses).where(eq(businesses.id, businessId));
-    const credentialRows = await tx.execute<{ id: string; phone: string; stored: boolean; encrypted_key: string | null; key_version: string | null; referenced: boolean; assigned_agents: string[]; inbound_recorded: boolean; delivery_recorded: boolean }>(sql`
+    const credentialRows = await tx.execute<{ id: string; phone: string; stored: boolean; encrypted_key: string | null; key_version: string | null; credential_ref: string | null; assigned_agents: string[]; inbound_recorded: boolean; delivery_recorded: boolean }>(sql`
       select c.id,c.external_account_id as phone,s.channel_id is not null as stored,
-        s.encrypted_key,s.key_version,c.credential_ref is not null as referenced,
+        s.encrypted_key,s.key_version,c.credential_ref,
         array(select a.id::text from agent_channels ac
           join agents a on a.business_id=ac.business_id and a.id=ac.agent_id
           where ac.business_id=c.business_id and ac.channel_id=c.id and a.active and a.published_version is not null) as assigned_agents,
@@ -43,8 +43,10 @@ async function Setup({ params, searchParams }: Props) {
       from channel_connections c left join whatsapp_channel_credentials s
         on s.business_id=c.business_id and s.channel_id=c.id
       where c.business_id=${businessId} and c.provider='whatsapp' order by c.created_at,c.id`);
-    const channels = credentialRows.map(({ encrypted_key, key_version, ...channel }) => ({
+    const channels = credentialRows.map(({ encrypted_key, key_version, credential_ref, ...channel }) => ({
       ...channel,
+      referenced: credential_ref !== null,
+      revision: whatsappCredentialRevision(credential_ref, channel.stored ? { encrypted_key, key_version } : undefined),
       encrypted: encrypted_key !== null,
       readable: Boolean(encrypted_key && openCredential(whatsappCredentialRef(businessId, channel.id), { encrypted_key, key_version })),
     }));
@@ -127,6 +129,7 @@ async function Setup({ params, searchParams }: Props) {
           {credential === "saved" && <p role="status">Encrypted WhatsApp credential saved.</p>}
           {credential === "revoked" && <p role="status">WhatsApp credential revoked in AgentFlow. Queued replies were blocked.</p>}
           {credential === "busy" && <p role="alert">The credential change timed out. Check the current status and try again.</p>}
+          {credential === "stale" && <p role="alert">This credential changed after the page opened. Check its current status before trying again.</p>}
           {credential === "invalid" && <p role="alert">Choose a credential action and enter a valid token or confirm revocation.</p>}
           {credential === "channel" && <p role="alert">The platform must configure this channel before a token can be saved.</p>}
           {credential === "unavailable" && <p role="alert">Credential encryption is unavailable.</p>}
@@ -134,13 +137,13 @@ async function Setup({ params, searchParams }: Props) {
             <h3>Phone number ID ending in {channel.phone.slice(-4)}</h3>
             <p>{channel.encrypted ? (channel.readable ? "Encrypted credential stored and readable" : "Stored credential cannot be decrypted") : channel.stored ? "Revoked" : channel.referenced ? "Deployment credential reference present" : "No credential stored"}</p>
             {routes.some(route => route.phoneNumberId === channel.phone) && (
-              <form action={saveWhatsAppCredential.bind(null, businessId, channel.id)}>
+              <form action={saveWhatsAppCredential.bind(null, businessId, channel.id, channel.revision)}>
                 <label>New WhatsApp token<input type="password" name="token" required maxLength={2048} autoComplete="off" /></label>
                 <button className="channel-button" name="action" value="rotate">Save encrypted token</button>
               </form>
             )}
             {(!channel.stored || channel.encrypted) && (channel.referenced || channel.encrypted) && (
-              <form action={saveWhatsAppCredential.bind(null, businessId, channel.id)}>
+              <form action={saveWhatsAppCredential.bind(null, businessId, channel.id, channel.revision)}>
                 <label><input type="checkbox" name="confirm" required /> Block this credential in AgentFlow</label>
                 <button className="secondary" name="action" value="revoke">Revoke WhatsApp token</button>
               </form>

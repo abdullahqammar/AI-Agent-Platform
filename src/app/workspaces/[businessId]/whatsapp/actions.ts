@@ -6,7 +6,7 @@ import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { sealCredential } from "@/lib/assistant/credential-vault";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
-import { whatsappCredentialRef } from "@/lib/whatsapp/credentials";
+import { whatsappCredentialRef, whatsappCredentialRevision } from "@/lib/whatsapp/credentials";
 import { withWorkspaceRoles } from "../assistant/store";
 
 const metaId = z.string().trim().regex(/^[0-9]{5,32}$/);
@@ -45,7 +45,7 @@ export async function saveWhatsAppSetup(businessId: string, expected: { accountI
   redirect(`${path}?setup=${result}`);
 }
 
-export async function saveWhatsAppCredential(businessId: string, channelId: string, form: FormData) {
+export async function saveWhatsAppCredential(businessId: string, channelId: string, expectedRevision: string, form: FormData) {
   const path = `/workspaces/${businessId}/whatsapp`;
   if (!z.uuid().safeParse(channelId).success) notFound();
   const result = await withWorkspaceRoles(businessId, ["Owner"], async ({ tx, membershipId }) => {
@@ -53,10 +53,14 @@ export async function saveWhatsAppCredential(businessId: string, channelId: stri
     if (!parsedAction.success) return "invalid";
     const action = parsedAction.data;
     await tx.execute(sql`select set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`);
-    const [channel] = await tx.execute<{ external_account_id: string }>(sql`
-      select external_account_id from channel_connections where business_id=${businessId}
+    const [channel] = await tx.execute<{ external_account_id: string; credential_ref: string | null }>(sql`
+      select external_account_id,credential_ref from channel_connections where business_id=${businessId}
         and id=${channelId} and provider='whatsapp' for update`);
     if (!channel) return "channel";
+    const [stored] = await tx.execute<{ encrypted_key: string | null; key_version: string | null }>(sql`
+      select encrypted_key,key_version from whatsapp_channel_credentials
+      where business_id=${businessId} and channel_id=${channelId}`);
+    if (whatsappCredentialRevision(channel.credential_ref, stored) !== expectedRevision) return "stale";
     const ref = whatsappCredentialRef(businessId, channelId);
     let envelope: ReturnType<typeof sealCredential> | undefined;
     if (action === "rotate") {
