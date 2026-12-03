@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import type { createConnection } from "../src/db/connection.ts";
 import { runWhatsAppCycle } from "../src/db/whatsapp-worker.ts";
@@ -60,4 +61,19 @@ test("shutdown drains active workspace polls without opening the next workspace"
 
   assert.equal((await result).failedRoutes, 0);
   assert.equal(started, 2);
+});
+
+test("worker rejects malformed operation flags without printing configuration values", () => {
+  for (const key of ["AGENTFLOW_WHATSAPP_WORKER_SEND", "AGENTFLOW_WHATSAPP_WORKER_GENERATE"]) {
+    const result = spawnSync(process.execPath, ["scripts/whatsapp-worker.mts", "--check"], {
+      env: { ...process.env, AGENTFLOW_WHATSAPP_WORKER_SEND: "false", AGENTFLOW_WHATSAPP_WORKER_GENERATE: "false",
+        [key]: "invalid-synthetic-value" },
+      encoding: "utf8",
+      timeout: 10000,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /sending and generation flags must be true or false/);
+    assert.doesNotMatch(result.stderr + result.stdout, /invalid-synthetic-value/);
+  }
 });

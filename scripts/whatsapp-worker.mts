@@ -13,8 +13,10 @@ import { resolveWhatsAppCredential } from "../src/lib/whatsapp/credentials.ts";
 const configuration = readWhatsAppRouteConfiguration(process.env.AGENTFLOW_WHATSAPP_ROUTES);
 const routes = (configuration ?? []).filter(route => route.agentId);
 const graphVersion = process.env.AGENTFLOW_WHATSAPP_GRAPH_VERSION;
-const allowSend = process.env.AGENTFLOW_WHATSAPP_WORKER_SEND === "true";
-const allowModel = process.env.AGENTFLOW_WHATSAPP_WORKER_GENERATE === "true";
+const sendFlag = process.env.AGENTFLOW_WHATSAPP_WORKER_SEND;
+const generationFlag = process.env.AGENTFLOW_WHATSAPP_WORKER_GENERATE;
+const allowSend = sendFlag === "true";
+const allowModel = generationFlag === "true";
 
 const mode = process.argv[2];
 if (mode === "--purge-expired") {
@@ -49,6 +51,9 @@ if (mode === "--purge-expired") {
   }
 } else if (process.argv.length !== 3 || (mode !== "--run" && mode !== "--check")) {
   console.error("Specify --run, --check, or --purge-expired with a workspace ID.");
+  process.exitCode = 1;
+} else if ([sendFlag,generationFlag].some(flag => flag && flag !== "true" && flag !== "false")) {
+  console.error("WhatsApp worker sending and generation flags must be true or false.");
   process.exitCode = 1;
 } else if (configuration === null) {
   console.error("WhatsApp route configuration is invalid. Check the deployed route list.");
