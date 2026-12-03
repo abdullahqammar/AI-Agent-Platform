@@ -131,8 +131,11 @@ async function Studio({ params, searchParams }: Props) {
   const settings = row?.settings;
   const retired = !data.managed && usesRetiredModel(settings);
   const config = assistantConfig.parse(enforceManagedModel(row ? (retired ? { ...settings, model: "qwen2.5:7b" } : settings) : businessTemplate, data.managed));
-  const hasWithdrawnSource = config.knowledge.some(({ shared }) =>
-    shared && data.facts.some(fact => fact.key === shared.key && fact.cutoff >= shared.revision));
+  const factsByKey = new Map(data.facts.map(fact => [fact.key, fact]));
+  const hasWithdrawnSource = config.knowledge.some(({ shared }) => {
+    const fact = shared && factsByKey.get(shared.key);
+    return shared && fact && fact.cutoff >= shared.revision;
+  });
   const oldestShown = data.messages[messagePageSize - 1];
   const olderMessages = data.messages.length > messagePageSize ? `${oldestShown.message_at}_${oldestShown.id}` : null;
   const conversationPath = `${base}?agent=${agent}&thread=${thread}`;
@@ -244,7 +247,7 @@ async function Studio({ params, searchParams }: Props) {
                 <dl>{sourceIndexes.map((index) => {
                   const source = config.knowledge[index];
                   const shared = source.shared;
-                  const fact = shared && data.facts.find(item => item.key === shared.key);
+                  const fact = shared && factsByKey.get(shared.key);
                   return <Fragment key={index}>
                     <dt>{source.title}</dt>
                     <dd>

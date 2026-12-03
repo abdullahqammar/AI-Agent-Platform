@@ -2,7 +2,7 @@
 import { LocalModelCheck } from "./local-model-check";
 import { approvedModel, modelCatalog } from "@/lib/assistant/config";
 import { useFormStatus } from "react-dom";
-import { useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import {
   businessTemplate,
   dentalExample,
@@ -29,6 +29,11 @@ function snapshot(fact: Fact) {
 export function Editor({ initial, facts, businessId, managedModel }: { initial: AssistantConfig; facts: Fact[]; businessId: string; managedModel: boolean }) {
   const ready = useSyncExternalStore(subscribeToHydration, clientReady, serverReady);
   const [config, set] = useState(initial);
+  const factsByKey = useMemo(() => new Map(facts.map(fact => [fact.key, fact])), [facts]);
+  const availableFacts = useMemo(() => {
+    const assignedKeys = new Set(config.knowledge.map(source => source.shared?.key));
+    return facts.filter(fact => fact.revision > fact.cutoff && !assignedKeys.has(fact.key));
+  }, [facts, config.knowledge]);
   const labels = {
     name: "Assistant name", businessProfile: "Business profile", role: "Role", purpose: "Responsibilities",
     instructions: "Instructions", policies: "Business policies", tone: "Tone", language: "Language", escalation: "Handoff rules",
@@ -88,13 +93,13 @@ export function Editor({ initial, facts, businessId, managedModel }: { initial: 
             if (fact) set({ ...config, knowledge: [...config.knowledge, snapshot(fact)] });
           }}>
           <option value="">Choose a fact or FAQ</option>
-          {facts.filter(fact => fact.revision > fact.cutoff && !config.knowledge.some(source => source.shared?.key === fact.key)).map(fact =>
+          {availableFacts.map(fact =>
             <option key={fact.id} value={fact.id}>{fact.is_faq ? "FAQ · " : ""}{fact.title} · revision {fact.revision}</option>)}
         </select>
       </label>
       <a href={`/workspaces/${businessId}/knowledge`}>Manage shared knowledge</a>
       {config.knowledge.map((source, index) => {
-        const latest = source.shared && facts.find(fact => fact.key === source.shared?.key);
+        const latest = source.shared && factsByKey.get(source.shared.key);
         return (
           <fieldset key={index}>
             <legend>Assigned source {index + 1}</legend>
