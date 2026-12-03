@@ -138,12 +138,12 @@ async function ManagedWorkspaces({ searchParams }: Props) {
       </form>
     </section>
     <section aria-labelledby="managed-register">
-      <h2 id="managed-register">Recent managed workspaces</h2>
+      <h2 id="managed-register">{lookup ? "Managed workspace lookup" : "Recent managed workspaces"}</h2>
       <p>Entitlements come from deployment settings. Feature access also requires platform release and workspace preference.</p>
       <form action="/admin/managed-workspaces" method="get">
         <label>Workspace ID<input name="workspace" defaultValue={lookup.slice(0, 36)} maxLength={36} required /></label>
         <button>Find managed workspace</button>
-        {lookup && <Link href="/admin/managed-workspaces">Clear lookup</Link>}
+        {lookup && <Link href="/admin/managed-workspaces">Show recent workspaces</Link>}
       </form>
       {lookup && !requested.success && <p role="alert">Enter a valid workspace ID.</p>}
       {workspaces.length === 0 ? (

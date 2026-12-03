@@ -25,6 +25,7 @@ export async function provisionManagedWorkspace(form: FormData) {
   if (!owner || !email.success || !details.success) redirect(path + "?result=invalid");
   const result = await workspaceStore().provisionManaged(session.user.id, { ...owner, email: email.data }, details.data);
   if (result.status === "denied") notFound();
+  if (result.status === "created") returnToRegister(result.status, 1, result.businessId);
   redirect(path + "?result=" + result.status);
 }
 
