@@ -22,7 +22,12 @@ async function WorkspaceAudit({ params, searchParams }: Props) {
   if (!channelId.success || cursor === null || !session || !z.uuid().safeParse(businessId).success) notFound();
 
   const audit = await readManagedWhatsAppAudit(getConnection(), session.user.id, businessId, cursor, filter, channelId.data);
-  if (!audit) notFound();
+  if (audit === null) notFound();
+  if (!audit) return <main className="assistant-studio">
+    <Link href={`/admin/managed-workspaces?workspace=${businessId}`}>Managed workspace</Link>
+    <h1>WhatsApp audit history</h1>
+    <p role="alert">The audit history timed out. Reload this page to try again.</p>
+  </main>;
 
   const path = `/admin/managed-workspaces/${businessId}/audit`;
   const pageHref = (selected?: typeof filter, before?: string, destination = path, selectedChannel?: string) => {

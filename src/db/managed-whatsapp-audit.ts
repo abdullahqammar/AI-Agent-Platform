@@ -21,7 +21,9 @@ export function readManagedWhatsAppAudit(
   action?: AuditAction,
   channelId?: string,
 ) {
-  return client.begin("read only", async tx => {
+  let authorized = false;
+  return client.begin("isolation level repeatable read read only", async tx => {
+    await tx`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`;
     const [admin] = await tx`select 1 from platform_admins where user_id=${actor}`;
     if (!admin) return null;
     const [managed] = await tx`select 1 from managed_workspace_provisions where business_id=${businessId}`;
@@ -29,6 +31,7 @@ export function readManagedWhatsAppAudit(
     await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
     const [business] = await tx<{ name: string }[]>`select name from businesses where id=${businessId}`;
     if (!business) return null;
+    authorized = true;
 
     const events = await tx<{
       id: string;
@@ -56,5 +59,9 @@ export function readManagedWhatsAppAudit(
     const last = events[pageSize - 1];
     const nextCursor = events.length > pageSize ? `${last.occurred_at}_${last.id}_${last.event_source}` : null;
     return { name: business.name, events: events.slice(0, pageSize), nextCursor };
+  }).catch((error: unknown) => {
+    if (authorized && error instanceof Error && "code" in error &&
+        (error.code === "55P03" || error.code === "57014")) return undefined;
+    throw error;
   });
 }

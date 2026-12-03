@@ -17,7 +17,8 @@ export async function GET(request: Request, context: RouteContext<"/admin/manage
   if (!channelId.success || !session || cursor === null || !z.uuid().safeParse(businessId).success) return notFound();
 
   const audit = await readManagedWhatsAppAudit(getConnection(), session.user.id, businessId, cursor, action, channelId.data);
-  if (!audit) return notFound();
+  if (audit === null) return notFound();
+  if (!audit) return new Response(null, { status: 503, headers });
 
   return Response.json({
     workspaceId: businessId,
