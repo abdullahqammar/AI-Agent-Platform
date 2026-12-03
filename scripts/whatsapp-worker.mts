@@ -5,7 +5,7 @@ import { countExpiredCustomerPreferences, purgeExpiredCustomerPreferences } from
 import { preferenceRetentionDays } from "../src/lib/whatsapp/preferences.ts";
 import { createConnection } from "../src/db/connection.ts";
 import { checkWhatsAppWorkerRoutes, runWhatsAppCycle } from "../src/db/whatsapp-worker.ts";
-import { whatsappAutomationEnabled } from "../src/lib/whatsapp/automation.ts";
+import { whatsappAutomationEnabled, whatsappAutomationLimit } from "../src/lib/whatsapp/automation.ts";
 import { whatsappDailyBudget } from "../src/lib/whatsapp/pricing.ts";
 import { readWhatsAppRouteConfiguration } from "../src/lib/whatsapp/delivery.ts";
 import { resolveWhatsAppCredential } from "../src/lib/whatsapp/credentials.ts";
@@ -71,7 +71,8 @@ if (mode === "--purge-expired") {
         ? "not required"
         : await readPlatformOpenAIKey(client) ? "available" : "unavailable";
       const missingDailyBudgets = [...generationWorkspaces].filter(id => whatsappDailyBudget(id) === undefined).length;
-      console.log("WhatsApp worker route check.", { ...result, aiCredential, missingDailyBudgets });
+      const invalidHourlyLimit = allowModel && routes.some(route => route.automaticReplies) && whatsappAutomationLimit() === 0;
+      console.log("WhatsApp worker route check.", { ...result, aiCredential, missingDailyBudgets, invalidHourlyLimit });
       if (!result.ready || result.unmatched || result.automationBlocked || result.credentialsUnavailable || result.invalidAssistantConfigurations || result.missingModelRates || result.budgetsBelowReservation || aiCredential === "unavailable" || missingDailyBudgets) {
         process.exitCode = 1;
       }

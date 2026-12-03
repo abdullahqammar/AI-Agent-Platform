@@ -549,7 +549,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal(await prepareWhatsAppReply(client, { ...route, automaticReplies: false }, source.id, model), undefined);
         assert.equal(await prepareWhatsAppReply(client, { ...route, businessId: b }, source.id, model), undefined);
         for (const gate of ["AGENTFLOW_RELEASED_FEATURES", "AGENTFLOW_WORKSPACE_ENTITLEMENTS",
-          "AGENTFLOW_WORKSPACE_FEATURE_PREFERENCES"] as const) {
+          "AGENTFLOW_WORKSPACE_FEATURE_PREFERENCES", "AGENTFLOW_WHATSAPP_AI_TURNS_PER_HOUR"] as const) {
           delete process.env[gate];
           try {
             assert.equal(await prepareWhatsAppReply(client, route, source.id, model), undefined, gate);
@@ -573,6 +573,8 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
             assert.match(preflight.stdout, /automationBlocked: 1/);
             assert.match(preflight.stdout, /ready: 0/);
             assert.match(preflight.stdout, /unmatched: 0/);
+            assert.match(preflight.stdout, gate === "AGENTFLOW_WHATSAPP_AI_TURNS_PER_HOUR"
+              ? /invalidHourlyLimit: true/ : /invalidHourlyLimit: false/);
           } finally {
             process.env[gate] = controls[gate];
           }
