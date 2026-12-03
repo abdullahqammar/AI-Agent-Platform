@@ -21,8 +21,11 @@ export async function sendWhatsAppText(
         type: "text", text: { body: input.body }, biz_opaque_callback_data: input.messageId,
       }),
     });
-    if ([400, 401, 403, 404, 429].includes(response.status)) return { state: "blocked" };
-    if (!response.ok) return { state: "uncertain" };
+    if (!response.ok) {
+      // Delivery classification only needs the status. Release the unused response stream.
+      void response.body?.cancel().catch(() => undefined);
+      return { state: [400, 401, 403, 404, 429].includes(response.status) ? "blocked" : "uncertain" };
+    }
     const receipt = z.object({ messages: z.tuple([z.object({ id: z.string().min(1).max(255) })]) }).safeParse(await response.json());
     return receipt.success ? { state: "accepted", providerMessageId: receipt.data.messages[0].id } : { state: "uncertain" };
   } catch {
