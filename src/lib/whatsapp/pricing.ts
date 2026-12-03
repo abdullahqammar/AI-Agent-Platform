@@ -8,23 +8,34 @@ const schedule = z.object({
   inputCeiling: z.number().int().min(1024).max(2_000_000),
 });
 
+const budgetSettings = z.record(z.uuid(), z.number().int().positive().max(1_000_000_000_000));
+const priceSettings = z.record(z.string(), schedule);
+
+function configurationReader<T>(schema: z.ZodType<T>) {
+  let previous = "";
+  let parsed: T | undefined;
+  return (raw: string | undefined) => {
+    const json = raw ?? "{}";
+    if (json !== previous) {
+      previous = json;
+      try { parsed = schema.parse(JSON.parse(json)); }
+      catch { parsed = undefined; }
+    }
+    return parsed;
+  };
+}
+
+const readBudgets = configurationReader(budgetSettings);
+const readPrices = configurationReader(priceSettings);
+
 export function whatsappDailyBudget(businessId: string) {
-  try {
-    const budgets = z.record(z.uuid(), z.number().int().positive().max(1_000_000_000_000))
-      .parse(JSON.parse(process.env.AGENTFLOW_WHATSAPP_AI_DAILY_BUDGETS ?? "{}"));
-    return Object.hasOwn(budgets, businessId) ? budgets[businessId] : undefined;
-  } catch {
-    return undefined;
-  }
+  const budgets = readBudgets(process.env.AGENTFLOW_WHATSAPP_AI_DAILY_BUDGETS);
+  return budgets && Object.hasOwn(budgets, businessId) ? budgets[businessId] : undefined;
 }
 
 export function whatsappModelRate(model: string) {
-  try {
-    const prices = z.record(z.string(), schedule).parse(JSON.parse(process.env.AGENTFLOW_WHATSAPP_AI_PRICES ?? "{}"));
-    return Object.hasOwn(prices, model) ? prices[model] : undefined;
-  } catch {
-    return undefined;
-  }
+  const prices = readPrices(process.env.AGENTFLOW_WHATSAPP_AI_PRICES);
+  return prices && Object.hasOwn(prices, model) ? { ...prices[model] } : undefined;
 }
 
 export function whatsappPriceConfiguration(businessId: string, model: string) {
