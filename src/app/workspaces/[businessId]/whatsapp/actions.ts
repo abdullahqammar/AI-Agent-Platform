@@ -19,7 +19,7 @@ function handleWriteTimeout(error: unknown) {
   throw error;
 }
 
-export async function saveWhatsAppSetup(businessId: string, form: FormData) {
+export async function saveWhatsAppSetup(businessId: string, expected: { accountId: string; phoneNumberId: string } | null, form: FormData) {
   const path = `/workspaces/${businessId}/whatsapp`;
   const result = await withWorkspaceRoles(businessId, ["Owner"], async ({ tx, membershipId }) => {
     const details = z.object({ accountId: metaId, phoneNumberId: metaId }).safeParse({
@@ -30,11 +30,15 @@ export async function saveWhatsAppSetup(businessId: string, form: FormData) {
     await tx.execute(sql`select set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`);
     const draft = JSON.stringify(details.data);
     const updated = await tx.execute(sql`update businesses set whatsapp_setup=${draft}::jsonb
-      where id=${businessId} and whatsapp_setup is distinct from ${draft}::jsonb returning id`);
-    if (updated.length) {
-      await tx.execute(sql`insert into audit_events(business_id,membership_id,action,target_id)
-        values(${businessId},${membershipId},'whatsapp.setup.saved',${businessId})`);
+      where id=${businessId} and whatsapp_setup is not distinct from ${expected && JSON.stringify(expected)}::jsonb
+        and whatsapp_setup is distinct from ${draft}::jsonb returning id`);
+    if (!updated.length) {
+      const [current] = await tx.execute<{ saved: boolean }>(sql`
+        select whatsapp_setup=${draft}::jsonb as saved from businesses where id=${businessId}`);
+      return current?.saved ? "saved" : "stale";
     }
+    await tx.execute(sql`insert into audit_events(business_id,membership_id,action,target_id)
+        values(${businessId},${membershipId},'whatsapp.setup.saved',${businessId})`);
     return "saved";
   }).catch(handleWriteTimeout);
   revalidatePath(path);

@@ -80,7 +80,7 @@ async function Setup({ params, searchParams }: Props) {
         <section className="channel-card" aria-labelledby="account-details">
           <h2 id="account-details">Business account details</h2>
           <p>In Meta’s WhatsApp API Setup screen, copy the business account ID and phone number ID.</p>
-          <form key={setup === "saved" ? business.draft?.phoneNumberId : undefined} action={saveWhatsAppSetup.bind(null, businessId)}>
+          <form key={business.draft ? JSON.stringify(business.draft) : "new-draft"} action={saveWhatsAppSetup.bind(null, businessId, business.draft)}>
             <label>WhatsApp Business Account ID
               <input name="accountId" inputMode="numeric" pattern="[0-9]{5,32}" required defaultValue={business.draft?.accountId} />
             </label>
@@ -89,6 +89,7 @@ async function Setup({ params, searchParams }: Props) {
               <small className="hint">Use the ID shown in Meta’s API Setup screen.</small>
             </label>
             {setup === "busy" && <p role="alert">Saving setup details timed out. Try again.</p>}
+            {setup === "stale" && <p role="alert">The WhatsApp setup changed after this page opened. Review the current details before saving.</p>}
             {setup === "invalid" && <p role="alert">Enter both numeric IDs. Each ID must be 5–32 digits.</p>}
             <button className="channel-button">Save setup details <ArrowRight size={17} aria-hidden="true" /></button>
             {setup === "saved" && business.draft && <p role="status">Setup details saved.</p>}
