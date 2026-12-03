@@ -90,13 +90,19 @@ async function ManagedWorkspaces({ searchParams }: Props) {
       const hasMatchingDraftRoute = draftRoute?.businessId === businessId && Boolean(draftRoute.agentId) &&
         draftRoute.accountId === workspace?.draft?.accountId;
       const draftRegistered = Boolean(hasMatchingDraftRoute && matched.some(channel => channel.phone === draftRoute?.phoneNumberId));
+      const registrationRoute = hasMatchingDraftRoute && !draftRegistered ? draftRoute : undefined;
+      const [readyAssistant] = registrationRoute ? await tx`
+        select 1 from agents a join agent_configurations cfg
+          on cfg.business_id=a.business_id and cfg.agent_id=a.id and cfg.version=a.published_version
+        where a.business_id=${businessId} and a.id=${registrationRoute.agentId ?? null} and a.active` : [];
       rows.push({ businessId, createdDate: provision.created_date, name: workspace?.name ?? "Workspace unavailable",
         assistantCount: workspace?.assistant_count ?? 0, publishedCount: workspace?.published_count ?? 0,
         disabledCount: workspace?.disabled_count ?? 0,
         available: Boolean(workspace), serviceEpoch: workspace?.service_epoch ?? 0, suspended: workspace?.suspended ?? false,
         hasDraft: Boolean(workspace?.draft), routeCount: matched.length,
-        draftRegistered, registrationTarget: hasMatchingDraftRoute && !draftRegistered && draftRoute
-          ? { accountId: draftRoute.accountId, phoneNumberId: draftRoute.phoneNumberId, agentId: draftRoute.agentId }
+        draftRegistered, assistantRequired: Boolean(registrationRoute && !readyAssistant),
+        registrationTarget: readyAssistant && registrationRoute
+          ? { accountId: registrationRoute.accountId, phoneNumberId: registrationRoute.phoneNumberId, agentId: registrationRoute.agentId }
           : undefined,
         credentialCount: matched.filter(channel => channel.credential_ref_set).length });
     }
@@ -160,7 +166,9 @@ async function ManagedWorkspaces({ searchParams }: Props) {
             </p>}
             {workspace.hasDraft && !workspace.draftRegistered && <p>{workspace.registrationTarget
               ? "WhatsApp route matched · channel registration pending"
-              : "WhatsApp setup draft saved · matching route needed"}</p>}
+              : workspace.assistantRequired
+                ? "WhatsApp route matched · publish and enable the assigned assistant"
+                : "WhatsApp setup draft saved · matching route needed"}</p>}
             {!workspace.hasDraft && workspace.routeCount === 0 && <p>WhatsApp setup pending</p>}
             {workspace.available && <p>
               Assistants · {workspace.assistantCount} total · {workspace.publishedCount} enabled and published
