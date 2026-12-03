@@ -352,6 +352,50 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           state: "failed", occurredAt: new Date(receipt.occurredAt.getTime() - 1000) },
         { ...receipt, state: "failed" },
       ], [route]);
+      const interruptedId = randomUUID();
+      await withTenant(request, permission, async ({ tx, membershipId }) => {
+        await tx.insert(schema.messages).values({
+          id: interruptedId, businessId: a, channelId: staffReply.channelId, conversationId: staffReply.conversationId,
+          direction: "outbound", body: "Synthetic interrupted reply", staffMembershipId: membershipId,
+        });
+        await tx.insert(schema.whatsappOutbox).values({ businessId: a, messageId: interruptedId });
+      });
+      const finalizeLocked = Promise.withResolvers<void>();
+      const releaseFinalize = Promise.withResolvers<void>();
+      let finalizeLock: Promise<unknown> | undefined;
+      let acceptedCalls = 0;
+      const acceptedThenInterrupted = {
+        ...options,
+        send: (async () => {
+          acceptedCalls++;
+          finalizeLock = client.begin(async tx => {
+            await tx`select set_config('agentflow.business_id', ${a}, true)`;
+            await tx`select message_id from whatsapp_outbox where message_id=${interruptedId} for update`;
+            finalizeLocked.resolve();
+            await releaseFinalize.promise;
+          });
+          await Promise.race([finalizeLocked.promise, finalizeLock]);
+          return Response.json({ messages: [{ id: "wamid.interrupted-finalization" }] });
+        }) as typeof fetch,
+      };
+      try {
+        await assert.rejects(dispatchWhatsAppReply(client, route, interruptedId, acceptedThenInterrupted), { code: "55P03" });
+      } finally {
+        releaseFinalize.resolve();
+        await finalizeLock;
+      }
+      assert.equal(await dispatchWhatsAppReply(client, route, interruptedId, acceptedThenInterrupted), undefined);
+      assert.equal(acceptedCalls, 1);
+      await storeWhatsAppReceipts(client, [{
+        ...receipt, messageId: interruptedId, providerMessageId: "wamid.interrupted-finalization", state: "delivered",
+      }], [route]);
+      await withTenant(request, permission, async ({ tx }) => {
+        const [recovered] = await tx.select().from(schema.whatsappOutbox)
+          .where(eq(schema.whatsappOutbox.messageId, interruptedId));
+        const [message] = await tx.select().from(schema.messages).where(eq(schema.messages.id, interruptedId));
+        assert.equal(recovered.state, "accepted");
+        assert.equal(message.externalMessageId, "wamid.interrupted-finalization");
+      });
       const mixed = { events: [{ ...route, id: "wamid.mixed-inbound", sender: "1234567802",
         body: "Synthetic mixed batch", occurredAt: new Date() }],
         receipts: [{ ...receipt, state: "read" as const }] };
