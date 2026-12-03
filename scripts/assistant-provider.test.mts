@@ -197,3 +197,16 @@ test("retrieved instructions remain user data and cannot add an operational tool
     }) } }], usage: { prompt_tokens: 8, completion_tokens: 4 } });
   }, key), { name: "ZodError" });
 });
+
+test("oversized model responses are cancelled before JSON parsing", async () => {
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) { controller.enqueue(new Uint8Array(256 * 1024 + 1)); },
+    cancel() { cancelled = true; },
+  });
+  await assert.rejects(
+    generateAnswer(dentalExample, [], "Hours?", async () => new Response(body), "test-only"),
+    { message: "Provider response too large" },
+  );
+  assert.equal(cancelled, true);
+});

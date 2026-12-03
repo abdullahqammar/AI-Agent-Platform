@@ -1,3 +1,4 @@
+import { readBoundedBody } from "../bounded-body.ts";
 import { openAIKeyFormat } from "./credential-vault.ts";
 import type { CatalogueMatch } from "./catalogue.ts";
 import { z } from "zod";
@@ -14,6 +15,13 @@ export class LocalProviderError extends Error {
 }
 
 export const maxAssistantOutputTokens = 600;
+const maxProviderResponseBytes = 256 * 1024;
+
+async function readProviderJson(response: Response, signal: AbortSignal) {
+  const bytes = await readBoundedBody(response, maxProviderResponseBytes, signal);
+  if (!bytes) throw new Error("Provider response too large");
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
 
 // Usage is persisted in PostgreSQL integer columns.
 const tokenCount = z.number().int().min(0).max(2_147_483_647);
@@ -79,10 +87,11 @@ export async function generateAnswer(
     payload.messages = [{ role: "system", content: system.content + "\nWorkspace configuration:\n" + configuration.content }, user];
   }
   const endpoint = local ? "http://127.0.0.1:11434/v1/chat/completions" : "https://api.openai.com/v1/chat/completions";
+  const signal = AbortSignal.timeout(local ? 90000 : 15000);
   const response = await send(endpoint, {
     method: "POST",
     redirect: "error",
-    signal: AbortSignal.timeout(local ? 90000 : 15000),
+    signal,
     headers: {
       ...(!local ? { Authorization: `Bearer ${key}` } : {}),
       "Content-Type": "application/json",
@@ -94,13 +103,13 @@ export async function generateAnswer(
   });
   if (local && response.status === 404) throw new LocalProviderError("modelMissing");
   if (!local && response.status === 429) {
-    const failure = await response.json().catch(() => null);
+    const failure = await readProviderJson(response, signal).catch(() => null);
     if (failure?.error?.code === "credit_balance_exhausted" || failure?.error?.code === "insufficient_quota") {
       throw new ProviderCreditsExhausted("Provider credit or quota exhausted");
     }
   }
   if (!response.ok) throw new Error("Provider unavailable");
-  const data = await response.json();
+  const data = await readProviderJson(response, signal);
   return {
     ...output.parse(JSON.parse(data.choices[0].message.content)),
     knowledgeIndexes: selected.map(entry => entry.index),
