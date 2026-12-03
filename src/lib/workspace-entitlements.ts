@@ -18,12 +18,16 @@ export type WorkspaceEntitlement = { features: readonly WorkspaceFeature[] } & (
   | { source: "direct" | "unassigned" | "missing-plan" | "invalid" }
 );
 
-export function createWorkspaceEntitlementReader(
-  environment: EntitlementEnvironment = {
+function entitlementEnvironment(): EntitlementEnvironment {
+  return {
     AGENTFLOW_FEATURE_PLANS: process.env.AGENTFLOW_FEATURE_PLANS,
     AGENTFLOW_WORKSPACE_PLANS: process.env.AGENTFLOW_WORKSPACE_PLANS,
     AGENTFLOW_WORKSPACE_ENTITLEMENTS: process.env.AGENTFLOW_WORKSPACE_ENTITLEMENTS,
-  },
+  };
+}
+
+export function createWorkspaceEntitlementReader(
+  environment: EntitlementEnvironment = entitlementEnvironment(),
 ): (workspaceId: string) => WorkspaceEntitlement {
   const { AGENTFLOW_FEATURE_PLANS: catalog, AGENTFLOW_WORKSPACE_PLANS: workspacePlans } = environment;
   if (catalog === undefined && workspacePlans === undefined) {
@@ -49,8 +53,24 @@ export function createWorkspaceEntitlementReader(
   }
 }
 
-export function readWorkspaceEntitlement(workspaceId: string, environment?: EntitlementEnvironment): WorkspaceEntitlement {
-  return createWorkspaceEntitlementReader(environment)(workspaceId);
+let cached: { configuration: EntitlementEnvironment; read: ReturnType<typeof createWorkspaceEntitlementReader> } | undefined;
+
+export function readWorkspaceEntitlement(
+  workspaceId: string,
+  environment: EntitlementEnvironment = entitlementEnvironment(),
+): WorkspaceEntitlement {
+  const configuration = {
+    AGENTFLOW_FEATURE_PLANS: environment.AGENTFLOW_FEATURE_PLANS,
+    AGENTFLOW_WORKSPACE_PLANS: environment.AGENTFLOW_WORKSPACE_PLANS,
+    AGENTFLOW_WORKSPACE_ENTITLEMENTS: environment.AGENTFLOW_WORKSPACE_ENTITLEMENTS,
+  };
+  if (!cached ||
+      cached.configuration.AGENTFLOW_FEATURE_PLANS !== configuration.AGENTFLOW_FEATURE_PLANS ||
+      cached.configuration.AGENTFLOW_WORKSPACE_PLANS !== configuration.AGENTFLOW_WORKSPACE_PLANS ||
+      cached.configuration.AGENTFLOW_WORKSPACE_ENTITLEMENTS !== configuration.AGENTFLOW_WORKSPACE_ENTITLEMENTS) {
+    cached = { configuration, read: createWorkspaceEntitlementReader(configuration) };
+  }
+  return cached.read(workspaceId);
 }
 
 export function workspaceEntitled(

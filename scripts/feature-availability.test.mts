@@ -77,3 +77,19 @@ test("entitlement diagnostics distinguish direct grants, empty plans and configu
     }), { source: expected, features: [] });
   }
 });
+
+test("entitlement lookup invalidates cached grants when configuration changes", () => {
+  const environment = {
+    ...enabled,
+    AGENTFLOW_FEATURE_PLANS: JSON.stringify({ managed: ["local-inference"] }),
+    AGENTFLOW_WORKSPACE_PLANS: JSON.stringify({ [workspace]: "managed" }),
+  };
+  assert.equal(featureAvailable("local-inference", workspace, environment), true);
+  environment.AGENTFLOW_WORKSPACE_PLANS = "{}";
+  assert.equal(featureAvailable("local-inference", workspace, environment), false);
+  environment.AGENTFLOW_WORKSPACE_PLANS = JSON.stringify({ [workspace]: "managed" });
+  environment.AGENTFLOW_FEATURE_PLANS = "invalid";
+  assert.equal(featureAvailable("local-inference", workspace, environment), false);
+  environment.AGENTFLOW_FEATURE_PLANS = JSON.stringify({ managed: [] });
+  assert.equal(featureAvailable("local-inference", workspace, environment), false);
+});
