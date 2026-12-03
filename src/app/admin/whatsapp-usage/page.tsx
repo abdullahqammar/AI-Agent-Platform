@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
+import { z } from "zod";
 import { getConnection } from "@/db/connection";
 import { readUncertainWhatsAppCosts } from "@/db/whatsapp-cost-reconciliation";
 import { verifiedSession } from "@/lib/workspace";
@@ -59,10 +60,19 @@ async function readUsage(userId: string) {
   });
 }
 
-async function Usage() {
+async function openCostReport(form: FormData) {
+  "use server";
+  const workspace = z.uuid().safeParse(form.get("workspace"));
+  if (!workspace.success) redirect("/admin/whatsapp-usage?lookup=invalid");
+  redirect(`/admin/whatsapp-usage/${workspace.data}`);
+}
+
+type Props = PageProps<"/admin/whatsapp-usage">;
+
+async function Usage({ searchParams }: Props) {
   const session = await verifiedSession();
   if (!session) notFound();
-  const report = await readUsage(session.user.id);
+  const [report, { lookup }] = await Promise.all([readUsage(session.user.id), searchParams]);
   if (report === null) notFound();
   if (!report) return <main className="assistant-studio">
     <Link href="/admin">Platform administration</Link>
@@ -98,6 +108,12 @@ async function Usage() {
     <section aria-labelledby="unresolved-costs">
       <h2 id="unresolved-costs">Unresolved AI costs</h2>
       <p>Uncertain attempts across all dates for configured WhatsApp workspaces. Reserved amounts are estimates held at execution time.</p>
+      <form action={openCostReport}>
+        <label>Workspace ID <input name="workspace" required maxLength={36} /></label>
+        <button>Open unresolved costs</button>
+      </form>
+      {lookup === "invalid" && <p role="alert">Enter a valid workspace ID.</p>}
+      <p>Find the workspace ID in <Link href="/admin/managed-workspaces">Managed workspaces</Link>. Managed workspace reports remain available after a route is removed.</p>
       {report.unresolved.length === 0 ? <p>No unresolved attempts.</p> : <ul>
         {report.unresolved.map(row => <li key={row.workspaceId}>
           <Link href={`/admin/whatsapp-usage/${row.workspaceId}`}>{row.name}</Link>
@@ -110,6 +126,6 @@ async function Usage() {
   </main>;
 }
 
-export default function Page() {
-  return <Suspense fallback={<p className="loading">Loading WhatsApp usage…</p>}><Usage /></Suspense>;
+export default function Page(props: Props) {
+  return <Suspense fallback={<p className="loading">Loading WhatsApp usage…</p>}><Usage {...props} /></Suspense>;
 }
