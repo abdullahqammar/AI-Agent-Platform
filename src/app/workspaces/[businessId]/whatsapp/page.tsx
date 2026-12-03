@@ -112,6 +112,12 @@ async function Setup({ params, searchParams }: Props) {
                   : whatsappAutomationEnabled(draftRoute)
                     ? "Automatic replies are enabled in configuration."
                     : "Automatic replies are disabled in configuration."}</span>}
+                {routedChannel && !routedChannel.readable && <span>{
+                  routedChannel.encrypted ? "The stored token cannot be decrypted. Check channel credentials."
+                    : routedChannel.stored ? "The token is revoked in AgentFlow. Save a new token to restore sending."
+                    : routedChannel.referenced ? "A deployment credential reference is present. Confirm its configuration with your onboarding representative."
+                    : "Save a WhatsApp token under Channel credentials before sending replies."
+                }</span>}
                 {routedChannel && <span>{routedChannel.inbound_recorded
                   ? "Inbound message recorded for this number."
                   : "No inbound message recorded for this number yet."}</span>}
