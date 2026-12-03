@@ -13,6 +13,7 @@ export async function setManagedWhatsAppSuspension(
   actor: string,
   businessId: string,
   suspended: boolean,
+  expectedEpoch?: number,
 ) {
   return client.begin(async tx => {
     await tx`select set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
@@ -24,8 +25,14 @@ export async function setManagedWhatsAppSuspension(
     const [updated] = await tx`
       update businesses set whatsapp_suspended=${suspended},whatsapp_service_epoch=whatsapp_service_epoch+1,
         whatsapp_service_changed_at=clock_timestamp()
-      where id=${businessId} and whatsapp_suspended is distinct from ${suspended} returning id`;
-    if (!updated) return "unchanged";
+      where id=${businessId} and whatsapp_suspended is distinct from ${suspended}
+        and (${expectedEpoch ?? null}::integer is null or whatsapp_service_epoch=${expectedEpoch ?? null})
+      returning id`;
+    if (!updated) {
+      if (expectedEpoch === undefined) return "unchanged";
+      const [current] = await tx`select whatsapp_service_epoch as epoch from businesses where id=${businessId}`;
+      return current?.epoch === expectedEpoch ? "unchanged" : "service-stale";
+    }
     if (suspended) {
       await tx`update whatsapp_outbox set state='blocked',preference_id=null,preference_expires_at=null where business_id=${businessId} and state='queued'`;
     }

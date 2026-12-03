@@ -59,12 +59,13 @@ async function ManagedWorkspaces({ searchParams }: Props) {
         name: string;
         draft: { accountId: string; phoneNumberId: string } | null;
         suspended: boolean;
+        service_epoch: number;
         assistant_count: number;
         published_count: number;
         disabled_count: number;
         channels: { phone: string; credential_ref_set: boolean; published_agent_ids: string[] }[];
       }[]>`
-        select b.name,b.whatsapp_setup as draft,b.whatsapp_suspended as suspended, stats.*,
+        select b.name,b.whatsapp_setup as draft,b.whatsapp_suspended as suspended, b.whatsapp_service_epoch as service_epoch, stats.*,
           coalesce((
             select jsonb_agg(jsonb_build_object(
               'phone',ch.external_account_id,'credential_ref_set',ch.credential_ref is not null,
@@ -92,7 +93,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
       rows.push({ businessId, createdDate: provision.created_date, name: workspace?.name ?? "Workspace unavailable",
         assistantCount: workspace?.assistant_count ?? 0, publishedCount: workspace?.published_count ?? 0,
         disabledCount: workspace?.disabled_count ?? 0,
-        available: Boolean(workspace), suspended: workspace?.suspended ?? false,
+        available: Boolean(workspace), serviceEpoch: workspace?.service_epoch ?? 0, suspended: workspace?.suspended ?? false,
         hasDraft: Boolean(workspace?.draft), routeCount: matched.length,
         draftRegistered, canRegister: hasMatchingDraftRoute && !draftRegistered,
         credentialCount: matched.filter(channel => channel.credential_ref_set).length });
@@ -110,6 +111,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
     {result === "used" && <p role="status">This setup code has already been used.</p>}
     {result === "invalid" && <p role="alert">Check the workspace details, the customer’s email, and whether their code is still valid.</p>}
     {result === "suspended" && <p role="status">WhatsApp service paused. Queued replies were blocked.</p>}
+    {result === "service-stale" && <p role="alert">WhatsApp service changed after this page opened. Review the current status before trying again.</p>}
     {result === "busy" && <p role="alert">The service change timed out. Check the current state and try again.</p>}
     {result === "resumed" && <p role="status">WhatsApp service resumed. Previously blocked replies stay blocked.</p>}
     {result === "registered" && <p role="status">WhatsApp channel registered. Live verification is still pending.</p>}
@@ -164,7 +166,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
             {workspace.available && <p><Link href={`/admin/whatsapp-usage/${workspace.businessId}`}>Review unresolved AI costs</Link></p>}
             {workspace.available && <WorkspaceEntitlements businessId={workspace.businessId} entitlement={readEntitlement(workspace.businessId)} />}
             {workspace.available && (
-              <form className="managed-service-control" action={changeManagedWhatsAppService.bind(null, workspace.businessId, page, requested.data)}>
+              <form className="managed-service-control" action={changeManagedWhatsAppService.bind(null, workspace.businessId, workspace.serviceEpoch, page, requested.data)}>
                 <span>{workspace.suspended ? "WhatsApp paused" : "WhatsApp service allowed"}</span>
                 <button name="action" value={workspace.suspended ? "resume" : "pause"}>
                   {workspace.suspended ? "Resume WhatsApp" : "Pause WhatsApp"}

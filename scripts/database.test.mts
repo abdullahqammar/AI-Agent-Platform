@@ -1086,13 +1086,18 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         const dispatch = dispatchWhatsAppReply(client, route, jobs[0], options);
         try {
           await Promise.race([resolving.promise, dispatch.then(() => { throw new Error("Expected a claimed reply"); })]);
-          assert.equal(await setManagedWhatsAppSuspension(client, actor, a, true), "suspended");
+          const initialEpoch = await withTenant(request, permission, async ({ tx }) => {
+            const [business] = await tx.select().from(schema.businesses).where(eq(schema.businesses.id, a));
+            return business.whatsappServiceEpoch;
+          });
+          assert.equal(await setManagedWhatsAppSuspension(client, actor, a, true, initialEpoch), "suspended");
           const pausedPreflight = await checkWhatsAppWorkerRoutes(client, [route]);
           assert.equal(pausedPreflight.paused, 1);
           assert.equal(pausedPreflight.ready, 0);
           assert.equal(pausedPreflight.unmatched, 0);
           assert.equal(await setManagedWhatsAppSuspension(client, actor, a, true), "unchanged");
           assert.equal(await setManagedWhatsAppSuspension(client, actor, a, false), "resumed");
+          assert.equal(await setManagedWhatsAppSuspension(client, actor, a, true, initialEpoch), "service-stale");
         } finally {
           token.resolve("synthetic-token");
         }

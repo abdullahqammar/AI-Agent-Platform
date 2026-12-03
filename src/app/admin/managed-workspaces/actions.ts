@@ -28,12 +28,12 @@ export async function provisionManagedWorkspace(form: FormData) {
   redirect(path + "?result=" + result.status);
 }
 
-export async function changeManagedWhatsAppService(businessId: string, page: number, workspace: string | undefined, form: FormData) {
+export async function changeManagedWhatsAppService(businessId: string, epoch: number, page: number, workspace: string | undefined, form: FormData) {
   const session = await verifiedSession();
   if (!session || !z.uuid().safeParse(businessId).success) notFound();
   const action = z.enum(["pause", "resume"]).safeParse(form.get("action"));
   if (!action.success) notFound();
-  const result = await setManagedWhatsAppSuspension(getConnection(), session.user.id, businessId, action.data === "pause");
+  const result = await setManagedWhatsAppSuspension(getConnection(), session.user.id, businessId, action.data === "pause", epoch);
   if (result === "denied" || result === "unavailable") notFound();
   returnToRegister(result, page, workspace);
 }
