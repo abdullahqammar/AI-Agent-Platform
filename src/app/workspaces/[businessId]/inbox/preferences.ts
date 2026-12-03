@@ -18,6 +18,7 @@ export async function reviewWhatsAppPreference(
   const duration = preferenceRetentionDays();
   const path = `/workspaces/${businessId}/assistant?agent=${agentId}&thread=${threadId}`;
   const updated = await asAssistantManager(businessId, async ({ tx, membershipId }) => {
+    await tx.execute(sql`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`);
     const [scope] = await tx.execute<{ customer_id: string; channel_id: string }>(sql`
       select c.customer_id,c.channel_id from conversations c
       join channel_connections ch on ch.business_id=c.business_id and ch.id=c.channel_id
@@ -50,6 +51,11 @@ export async function reviewWhatsAppPreference(
     await tx.execute(sql`insert into audit_events(business_id,membership_id,action,target_id)
       values(${businessId},${membershipId},${"whatsapp.preference." + action},${threadId})`);
     return action;
+  }).catch((error: unknown) => {
+    const retryable = z.object({ code: z.enum(["40001", "40P01", "55P03", "57014"]) });
+    const cause = error instanceof Error ? error.cause : undefined;
+    if (retryable.safeParse(cause).success || retryable.safeParse(error).success) return "busy";
+    throw error;
   });
   if (updated === "missing") notFound();
   redirect(path + "&preference=" + updated);

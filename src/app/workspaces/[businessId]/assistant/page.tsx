@@ -156,6 +156,7 @@ async function Studio({ params, searchParams }: Props) {
             {query.preference === "save" && <p role="status">Preference saved.</p>}
             {query.preference === "remove" && <p role="status">Preference removed.</p>}
             {query.preference === "stale" && <p role="alert">This preference changed after you opened it. Review the current preference before submitting again.</p>}
+            {query.preference === "busy" && <p role="alert">The preference change could not be saved right now. Check the current preference and try again.</p>}
             {query.preference === "invalid" && <p role="alert">Choose a preferred language or an available preference action and try again.</p>}
             {query.preference === "disabled" && <p role="alert">Saving this language is unavailable under the current preference policy.</p>}
             {savedPreference && <>
