@@ -12,22 +12,14 @@ type Props = PageProps<"/workspaces/[businessId]/knowledge/review">;
 const pageSize = 40;
 const states = { pending: "Needs review", confirmed: "Confirmed", dismissed: "Dismissed" } as const;
 
-async function Review({ params, searchParams }: Props) {
-  const [{ businessId }, query] = await Promise.all([params, searchParams]);
-  const findGap = query.gap !== undefined;
-  const gap = z.uuid().safeParse(query.gap);
-  const assistant = typeof query.assistant === "string" && query.assistant.length > 0
-    ? z.uuid().safeParse(query.assistant) : undefined;
-  if (!findGap && assistant && !assistant.success) notFound();
-  const assistantId = !findGap ? assistant?.data : undefined;
-  const status = query.status === "confirmed" || query.status === "dismissed" ? query.status : "pending";
-  const page = !findGap && typeof query.page === "string" && /^[1-9][0-9]{0,7}$/.test(query.page) ? Number(query.page) : 1;
-  const pageLink = (target: number, filter = status) => {
-    const params = new URLSearchParams({ status: filter, page: String(target) });
-    if (assistantId) params.set("assistant", assistantId);
-    return "?" + params;
-  };
-  const { rows, assistants } = await asAssistantManager(businessId, async ({ tx }) => {
+async function readReview(businessId: string, selection: {
+  assistantId?: string; findGap: boolean; gapId?: string; page: number; status: keyof typeof states;
+}) {
+  const { assistantId, findGap, gapId, page, status } = selection;
+  let authorized = false;
+  return asAssistantManager(businessId, async ({ tx }) => {
+    authorized = true;
+    await tx.execute(sql`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`);
     const rows = await tx.execute<{
       id: string; thread: string; agent_id: string; assistant: string; excerpt: string | null; review: string;
       reviewed_at: string | null; reviewer: string | null; faq_key: string | null;
@@ -44,7 +36,7 @@ async function Review({ params, searchParams }: Props) {
       left join business_memberships r on r.business_id=s.business_id and r.id=s.reviewed_by
       where s.business_id=${businessId}
         ${assistantId ? sql`and a.id=${assistantId}` : sql``}
-        and ${gap.success ? sql`s.id=${gap.data}` : findGap ? sql`false` : sql`s.review=${status}`}
+        and ${gapId ? sql`s.id=${gapId}` : findGap ? sql`false` : sql`s.review=${status}`}
       order by s.created_at desc,s.id desc limit ${pageSize + 1} offset ${(page - 1) * pageSize}
     ), linked_faqs as (
       select distinct on (s.id) s.id,root.library_key
@@ -65,8 +57,35 @@ async function Review({ params, searchParams }: Props) {
     return { rows, assistants };
   }).catch((error: unknown) => {
     if (error instanceof TenantAccessDenied) notFound();
+    const cause = error instanceof Error ? error.cause : undefined;
+    if (authorized && cause instanceof Error && "code" in cause &&
+        (cause.code === "55P03" || cause.code === "57014")) return undefined;
     throw error;
   });
+}
+
+async function Review({ params, searchParams }: Props) {
+  const [{ businessId }, query] = await Promise.all([params, searchParams]);
+  const findGap = query.gap !== undefined;
+  const gap = z.uuid().safeParse(query.gap);
+  const assistant = typeof query.assistant === "string" && query.assistant.length > 0
+    ? z.uuid().safeParse(query.assistant) : undefined;
+  if (!findGap && assistant && !assistant.success) notFound();
+  const assistantId = !findGap ? assistant?.data : undefined;
+  const status = query.status === "confirmed" || query.status === "dismissed" ? query.status : "pending";
+  const page = !findGap && typeof query.page === "string" && /^[1-9][0-9]{0,7}$/.test(query.page) ? Number(query.page) : 1;
+  const pageLink = (target: number, filter = status) => {
+    const params = new URLSearchParams({ status: filter, page: String(target) });
+    if (assistantId) params.set("assistant", assistantId);
+    return "?" + params;
+  };
+  const data = await readReview(businessId, { assistantId, findGap, gapId: gap.data, page, status });
+  if (!data) return <main className="assistant-studio">
+    <Link href={`/workspaces/${businessId}/knowledge`}>Business Connect</Link>
+    <h1>Knowledge review</h1>
+    <p role="alert">The knowledge review queue could not be loaded. Reload this page to try again.</p>
+  </main>;
+  const { rows, assistants } = data;
   const base = `/workspaces/${businessId}`;
   return <main className="assistant-studio">
     <Link href={base + "/knowledge"}>Business Connect</Link>
