@@ -48,7 +48,9 @@ async function readUsage(userId: string) {
         name: workspace.name,
         limit: whatsappDailyBudget(workspaceId),
         overReservation: usage.some(row => row.over_reservation),
-        recorded: usage.reduce((total, row) => total + BigInt(row.estimated) + BigInt(row.held), BigInt(0)),
+        estimated: usage.reduce((total, row) => total + BigInt(row.estimated), BigInt(0)),
+        held: usage.reduce((total, row) => total + BigInt(row.held), BigInt(0)),
+        unresolvedCount: summary.uncertain_attempts,
       });
       groups.push(...usage.map(row => ({ ...row, key: `${workspaceId}-${row.assistant_id}-${row.model}-${row.price_version}` })));
     }
@@ -101,13 +103,16 @@ async function Usage({ searchParams }: Props) {
       <p>Today’s recorded usage includes estimates and outstanding reservations. A configured budget is required for automatic replies.</p>
       {report.budgets.length === 0 ? <p>No configured WhatsApp workspaces.</p> : <ul>
         {report.budgets.map(row => {
-          const remaining = row.limit === undefined ? undefined : BigInt(row.limit) - row.recorded;
+          const recorded = row.estimated + row.held;
+          const remaining = row.limit === undefined ? undefined : BigInt(row.limit) - recorded;
           return <li key={row.workspaceId}>
             <strong>{row.name}</strong>
-            <p>{formatMicrodollars(row.recorded)} recorded · {row.limit === undefined ? "No valid budget configured" : `${formatMicrodollars(row.limit)} daily limit`}</p>
+            <p>{formatMicrodollars(recorded)} recorded · {row.limit === undefined ? "No valid budget configured" : `${formatMicrodollars(row.limit)} daily limit`}</p>
             {remaining !== undefined && (remaining > BigInt(0)
               ? <p>{formatMicrodollars(remaining)} remaining today</p>
               : <p>Daily budget reached.</p>)}
+            {row.held > BigInt(0) && <p>{formatMicrodollars(row.estimated)} estimated · {formatMicrodollars(row.held)} reserved today</p>}
+            {row.unresolvedCount > 0 && <p><Link href={`/admin/whatsapp-usage/${row.workspaceId}`}>Review unresolved attempts</Link></p>}
             {row.overReservation && <p>An attempt exceeded its reservation. New AI generation is blocked for the rest of the UTC day.</p>}
           </li>;
         })}
