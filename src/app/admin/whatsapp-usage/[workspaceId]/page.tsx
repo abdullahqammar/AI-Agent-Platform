@@ -30,6 +30,7 @@ async function UnresolvedCosts({ params, searchParams }: Props) {
     <Link href="/admin/whatsapp-usage">WhatsApp AI usage</Link>
     <h1>Unresolved AI attempts</h1>
     <p>{report.name} · Oldest attempts first</p>
+    {report.managed && <p><Link href={`/admin/managed-workspaces?workspace=${workspaceId}`}>Open managed workspace</Link></p>}
     <dl aria-label="Workspace unresolved totals">
       <dt>Unresolved attempts across all dates</dt><dd>{report.summary.uncertain_attempts}</dd>
       <dt>Recorded reservations</dt><dd>{formatMicrodollars(report.summary.reserved_micros)}</dd>

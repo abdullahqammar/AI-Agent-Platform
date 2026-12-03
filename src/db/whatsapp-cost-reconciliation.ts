@@ -40,10 +40,10 @@ export function readUncertainWhatsAppAttempts(
     const [admin] = await tx`select 1 from platform_admins where user_id=${userId}`;
     if (!admin) return null;
     await tx`select set_config('agentflow.business_id', ${workspaceId}, true)`;
-    const [workspace] = await tx<{ name: string }[]>`
-      select name from businesses where id=${workspaceId} and
-        (${routeConfigured} or exists(select 1 from managed_workspace_provisions where business_id=${workspaceId}))`;
-    if (!workspace) return null;
+    const [workspace] = await tx<{ name: string; managed: boolean }[]>`
+      select name,exists(select 1 from managed_workspace_provisions where business_id=${workspaceId}) as managed
+      from businesses where id=${workspaceId}`;
+    if (!workspace || (!workspace.managed && !routeConfigured)) return null;
     authorized = true;
     const summary = await readUncertainWhatsAppCosts(tx, workspaceId);
     const attempts = await tx<{
@@ -57,7 +57,7 @@ export function readUncertainWhatsAppAttempts(
       order by created_at,source_message_id limit 51`;
     const lastShown = attempts[49];
     const nextCursor = attempts.length > 50 ? `${lastShown.occurred_at}_${lastShown.reference}` : null;
-    return { name: workspace.name, summary, attempts: attempts.slice(0, 50), hasMore: nextCursor !== null, nextCursor };
+    return { name: workspace.name, managed: workspace.managed, summary, attempts: attempts.slice(0, 50), hasMore: nextCursor !== null, nextCursor };
   }).catch((error: unknown) => {
     if (authorized && error instanceof Error && "code" in error &&
         (error.code === "55P03" || error.code === "57014")) return undefined;
