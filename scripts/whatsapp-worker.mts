@@ -89,7 +89,18 @@ if (mode === "--purge-expired") {
     process.exitCode = 1;
   }
 } else {
-  const client = createConnection();
+  await runWorker();
+}
+
+async function runWorker() {
+  let client: ReturnType<typeof createConnection>;
+  try {
+    client = createConnection();
+  } catch {
+    console.error("WhatsApp worker database configuration is invalid.");
+    process.exitCode = 1;
+    return;
+  }
   const shutdown = new AbortController();
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
     process.once(signal, () => shutdown.abort());

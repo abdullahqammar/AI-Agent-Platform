@@ -77,3 +77,20 @@ test("worker rejects malformed operation flags without printing configuration va
     assert.doesNotMatch(result.stderr + result.stdout, /invalid-synthetic-value/);
   }
 });
+
+test("worker startup reports invalid database configuration without exposing its value", () => {
+  const result = spawnSync(process.execPath, ["scripts/whatsapp-worker.mts", "--run"], {
+    env: { ...process.env, DATABASE_URL: "synthetic-database-setting",
+      AGENTFLOW_WHATSAPP_WORKER_SEND: "false", AGENTFLOW_WHATSAPP_WORKER_GENERATE: "false",
+      AGENTFLOW_WHATSAPP_ROUTES: JSON.stringify([{
+        businessId: "73179cd5-eaf8-4cea-8f22-5cfa1742d201", agentId: "6d35c7ed-abc5-4c09-ad0d-905a0baf6707",
+        accountId: "12345", phoneNumberId: "12346",
+      }]) },
+    encoding: "utf8",
+    timeout: 10000,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /worker database configuration is invalid/);
+  assert.doesNotMatch(result.stderr + result.stdout, /synthetic-database-setting|worker started/);
+});
