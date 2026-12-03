@@ -57,14 +57,15 @@ async function Setup({ params, searchParams }: Props) {
   });
   if (!business) notFound();
 
-  const routes = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).filter(route => route.businessId === businessId);
-  const manageable = channels.filter(channel => channel.referenced || channel.stored || routes.some(route => route.phoneNumberId === channel.phone));
-
-  const draftRoute = routes.find(route => route.accountId === business.draft?.accountId &&
-    route.phoneNumberId === business.draft?.phoneNumberId);
+  const routeByPhone = new Map(configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES)
+    .filter(route => route.businessId === businessId).map(route => [route.phoneNumberId, route]));
+  const manageable = channels.filter(channel => channel.referenced || channel.stored || routeByPhone.has(channel.phone));
+  const routeForDraftNumber = business.draft && routeByPhone.get(business.draft.phoneNumberId);
+  const draftRoute = routeForDraftNumber?.accountId === business.draft?.accountId ? routeForDraftNumber : undefined;
   const routedChannel = channels.find(channel => channel.phone === draftRoute?.phoneNumberId);
   const assigned = draftRoute?.agentId && routedChannel?.assigned_agents.includes(draftRoute.agentId);
   const connection = !draftRoute ? "Awaiting platform route authorization"
+    : !draftRoute.agentId ? "Awaiting a published assistant assignment"
     : !routedChannel ? "Awaiting channel registration"
     : !assigned ? "Awaiting a published assistant assignment"
     : "Channel and assistant configured";
@@ -136,7 +137,7 @@ async function Setup({ params, searchParams }: Props) {
           {manageable.map(channel => <section key={channel.id} className="channel-credential-entry">
             <h3>Phone number ID ending in {channel.phone.slice(-4)}</h3>
             <p>{channel.encrypted ? (channel.readable ? "Encrypted credential stored and readable" : "Stored credential cannot be decrypted") : channel.stored ? "Revoked" : channel.referenced ? "Deployment credential reference present" : "No credential stored"}</p>
-            {routes.some(route => route.phoneNumberId === channel.phone) && (
+            {routeByPhone.has(channel.phone) && (
               <form action={saveWhatsAppCredential.bind(null, businessId, channel.id, channel.revision)}>
                 <label>New WhatsApp token<input type="password" name="token" required maxLength={2048} autoComplete="off" /></label>
                 <button className="channel-button" name="action" value="rotate">Save encrypted token</button>
