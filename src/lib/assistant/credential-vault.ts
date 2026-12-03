@@ -42,12 +42,19 @@ export function openCredential(scope: string, row: { encrypted_key: string | nul
 }
 
 
+export const openAIKeyFormat = z.string().regex(/^[!-~]{12,512}$/);
+
 export const sealPlatformOpenAIKey = (value: string) => sealCredential(platformScope, value);
 export const platformOpenAIKey = (row: Parameters<typeof openCredential>[1], fallback?: string) =>
-  openCredential(platformScope, row, fallback);
+  openAIKeyFormat.safeParse(openCredential(platformScope, row, fallback)).data;
 
 export function platformOpenAIKeyStatus(row: Parameters<typeof platformOpenAIKey>[0], fallback?: string) {
-  if (!row) return fallback ? "Deployment key configured" : "No key configured";
+  if (!row) {
+    if (!fallback) return "No key configured";
+    return platformOpenAIKey(undefined, fallback) ? "Deployment key configured" : "Deployment key format is invalid";
+  }
   if (!row.encrypted_key) return "Revoked";
-  return platformOpenAIKey(row) ? "Encrypted key stored and readable" : "Stored key cannot be decrypted";
+  const value = openCredential(platformScope, row);
+  if (value === undefined) return "Stored key cannot be decrypted";
+  return openAIKeyFormat.safeParse(value).success ? "Encrypted key stored and readable" : "Stored key format is invalid";
 }

@@ -1,3 +1,4 @@
+import { openAIKeyFormat } from "./credential-vault.ts";
 import type { CatalogueMatch } from "./catalogue.ts";
 import { z } from "zod";
 import { modelCatalog, type AssistantConfig } from "./config.ts";
@@ -26,7 +27,7 @@ export async function generateAnswer(
   history: { direction: string; body: string }[],
   message: string,
   send: typeof fetch = fetch,
-  key = process.env.AGENTFLOW_OPENAI_KEY,
+  key = openAIKeyFormat.safeParse(process.env.AGENTFLOW_OPENAI_KEY).data,
   catalogue: CatalogueMatch[] = [],
   preferredReplyLanguage?: string,
 ) {
