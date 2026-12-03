@@ -218,6 +218,32 @@ test("authenticated workspace onboarding and tenant isolation", async (t) => {
       assert.equal(await respondToInvitation(client,business,token,recipient,true),false);
       assert.equal((await request("/api/workspace?businessId="+business,users[1])).status,403);
     });
+    await t.test("concurrent provisioning consumes a managed setup code once", async () => {
+      const [owner, admin] = users;
+      const nonce = randomUUID();
+      await client`insert into platform_admins(user_id) values(${admin.subject})`;
+      try {
+        const store = workspaceDatabase(client);
+        const claim = { subject: owner.subject, email: owner.email, nonce, expires: Date.now() + 60000 };
+        const results = await Promise.all([
+          store.provisionManaged(admin.subject, claim, input),
+          store.provisionManaged(admin.subject, claim, input),
+        ]);
+        for (const result of results) {
+          if (result.status === "created") extraBusinesses.add(result.businessId);
+        }
+        assert.deepEqual(results.map(result => result.status).sort(), ["created", "used"]);
+        const [provision] = await client`select business_id,owner_subject,admin_subject
+          from managed_workspace_provisions where request_id=${nonce}`;
+        assert.equal(provision.owner_subject, owner.subject);
+        assert.equal(provision.admin_subject, admin.subject);
+        assert.equal((await request("/api/workspace?businessId=" + provision.business_id, owner)).status, 200);
+        assert.equal((await request("/api/workspace?businessId=" + provision.business_id, admin)).status, 403);
+      } finally {
+        await client`delete from managed_workspace_provisions where request_id=${nonce}`;
+        await client`delete from platform_admins where user_id=${admin.subject}`;
+      }
+    });
   } finally {
     try {
       for (const user of users) {
