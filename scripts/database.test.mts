@@ -163,6 +163,10 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
       }));
       await Promise.all([storeWhatsAppDelivery(client, [event], [route]), storeWhatsAppDelivery(client, [event], [route])]);
       await assert.rejects(storeWhatsAppDelivery(client, [{ ...event, id: "new" }, { ...event, accountId: "54321" }], [route]));
+      await assert.rejects(storeWhatsAppWebhook(client, {
+        events: [{ ...event, id: "new" }, { ...event, accountId: "54321" }],
+        receipts: [],
+      }, [route]), /WhatsApp channel unavailable/);
       await assert.rejects(storeWhatsAppDelivery(client, [event], [{ ...route, businessId: b }]));
       await withTenant(request, permission, async ({ tx }) => {
         const rows = await tx.select().from(schema.whatsappInboundEvents);
