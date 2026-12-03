@@ -1241,6 +1241,10 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           .set({ whatsappSetup: { accountId: route.accountId, phoneNumberId } }).where(eq(schema.businesses.id, a)));
         assert.equal(await registerManagedWhatsAppChannel(client, actor, a, [{ ...route, accountId: "54321" }]), "route-required");
         assert.equal(await registerManagedWhatsAppChannel(client, actor, a, [{ ...route, agentId: randomUUID() }]), "assistant-required");
+        assert.equal(await registerManagedWhatsAppChannel(client, actor, a, [route],
+          { ...route, phoneNumberId: "99999" }), "registration-stale");
+        assert.equal(await registerManagedWhatsAppChannel(client, actor, a, [route],
+          { ...route, agentId: randomUUID() }), "registration-stale");
         const registrationLocked = Promise.withResolvers<void>();
         const releaseRegistration = Promise.withResolvers<void>();
         const registrationLock = client.begin(async tx => {

@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { getConnection } from "@/db/connection";
 import { setManagedWhatsAppSuspension } from "@/db/managed-whatsapp-service";
-import { registerManagedWhatsAppChannel } from "@/db/managed-whatsapp-channel";
+import { registerManagedWhatsAppChannel, type RegistrationTarget } from "@/db/managed-whatsapp-channel";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
 import { onboarding } from "@/lib/validation";
 import { verifyManagedSetupCode } from "@/lib/managed-setup-code";
@@ -38,11 +38,11 @@ export async function changeManagedWhatsAppService(businessId: string, epoch: nu
   returnToRegister(result, page, workspace);
 }
 
-export async function registerWhatsAppChannel(businessId: string, page: number, workspace: string | undefined) {
+export async function registerWhatsAppChannel(businessId: string, expected: RegistrationTarget, page: number, workspace: string | undefined) {
   const session = await verifiedSession();
   if (!session || !z.uuid().safeParse(businessId).success) notFound();
   const result = await registerManagedWhatsAppChannel(
-    getConnection(), session.user.id, businessId, configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES),
+    getConnection(), session.user.id, businessId, configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES), expected,
   );
   if (result === "denied" || result === "unavailable") notFound();
   returnToRegister(result, page, workspace);

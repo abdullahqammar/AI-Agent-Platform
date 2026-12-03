@@ -1,11 +1,14 @@
 import type { createConnection } from "./connection.ts";
 import type { WhatsAppRoute } from "../lib/whatsapp/delivery.ts";
 
+export type RegistrationTarget = Pick<WhatsAppRoute, "accountId" | "phoneNumberId" | "agentId">;
+
 export async function registerManagedWhatsAppChannel(
   client: ReturnType<typeof createConnection>,
   actor: string,
   businessId: string,
   routes: WhatsAppRoute[],
+  expected?: RegistrationTarget,
 ) {
   return client.begin(async tx => {
     await tx`select set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
@@ -16,9 +19,13 @@ export async function registerManagedWhatsAppChannel(
     await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
     const [workspace] = await tx`select whatsapp_setup from businesses where id=${businessId} for update`;
     const draft = workspace?.whatsapp_setup;
+    if (expected && (draft?.accountId !== expected.accountId || draft?.phoneNumberId !== expected.phoneNumberId)) {
+      return "registration-stale";
+    }
     const route = routes.find(item => item.businessId === businessId && item.agentId &&
       item.accountId === draft?.accountId && item.phoneNumberId === draft?.phoneNumberId);
     if (!route?.agentId) return "route-required";
+    if (expected && route.agentId !== expected.agentId) return "registration-stale";
     const [assistant] = await tx`
       select a.id from agents a join agent_configurations cfg
         on cfg.business_id=a.business_id and cfg.agent_id=a.id and cfg.version=a.published_version

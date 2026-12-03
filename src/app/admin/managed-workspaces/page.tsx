@@ -95,7 +95,9 @@ async function ManagedWorkspaces({ searchParams }: Props) {
         disabledCount: workspace?.disabled_count ?? 0,
         available: Boolean(workspace), serviceEpoch: workspace?.service_epoch ?? 0, suspended: workspace?.suspended ?? false,
         hasDraft: Boolean(workspace?.draft), routeCount: matched.length,
-        draftRegistered, canRegister: hasMatchingDraftRoute && !draftRegistered,
+        draftRegistered, registrationTarget: hasMatchingDraftRoute && !draftRegistered && draftRoute
+          ? { accountId: draftRoute.accountId, phoneNumberId: draftRoute.phoneNumberId, agentId: draftRoute.agentId }
+          : undefined,
         credentialCount: matched.filter(channel => channel.credential_ref_set).length });
     }
     return { workspaces: rows, hasNext: provisioned.length > pageSize };
@@ -115,6 +117,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
     {result === "busy" && <p role="alert">The service change timed out. Check the current state and try again.</p>}
     {result === "resumed" && <p role="status">WhatsApp service resumed. Previously blocked replies stay blocked.</p>}
     {result === "registered" && <p role="status">WhatsApp channel registered. Live verification is still pending.</p>}
+    {result === "registration-stale" && <p role="alert">This WhatsApp setup changed after the page opened. Review the current setup before registering.</p>}
     {result === "registration-busy" && <p role="alert">Channel registration timed out. Try again.</p>}
     {result === "already-registered" && <p role="status">This WhatsApp channel is already registered.</p>}
     {result === "route-required" && <p role="alert">The customer’s setup draft must match a platform-authorized route.</p>}
@@ -154,7 +157,7 @@ async function ManagedWorkspaces({ searchParams }: Props) {
             {workspace.routeCount > 0 && <p>
               {workspace.routeCount} configured routes with published assistants · {workspace.credentialCount} credential references present
             </p>}
-            {workspace.hasDraft && !workspace.draftRegistered && <p>{workspace.canRegister
+            {workspace.hasDraft && !workspace.draftRegistered && <p>{workspace.registrationTarget
               ? "WhatsApp route matched · channel registration pending"
               : "WhatsApp setup draft saved · matching route needed"}</p>}
             {!workspace.hasDraft && workspace.routeCount === 0 && <p>WhatsApp setup pending</p>}
@@ -173,8 +176,8 @@ async function ManagedWorkspaces({ searchParams }: Props) {
                 </button>
               </form>
             )}
-            {workspace.canRegister && (
-              <form action={registerWhatsAppChannel.bind(null, workspace.businessId, page, requested.data)}>
+            {workspace.registrationTarget && (
+              <form action={registerWhatsAppChannel.bind(null, workspace.businessId, workspace.registrationTarget, page, requested.data)}>
                 <button>Register WhatsApp channel</button>
               </form>
             )}
