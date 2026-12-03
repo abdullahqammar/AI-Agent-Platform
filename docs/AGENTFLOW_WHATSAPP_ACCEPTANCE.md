@@ -26,6 +26,8 @@ Repeat the restore exercise in approved staging before launch:
 
 ## Prerequisites for an authorized live pilot
 
+The Cloud proxy returned HTTP 403 at the CONNECT step for the official Meta documentation host. Current onboarding, permission and pricing rules remain unverified in this environment. Confirm them from Meta before approving a pilot. [Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api/) · [Embedded Signup](https://developers.facebook.com/docs/whatsapp/embedded-signup/) · [Pricing](https://developers.facebook.com/docs/whatsapp/pricing/)
+
 - Use an approved Meta test app, test WhatsApp Business account, test number and opted-in test recipient. Verify current eligibility, app permissions, Tech Provider or Embedded Signup requirements, messaging rules, regional restrictions and pricing from Meta before enabling customer traffic.
 - Use an HTTPS staging callback and a staging database with a restricted runtime role, verified backups and a documented restore exercise. The checked-in database connector currently accepts a local development target. A hosted database connection policy and deployment configuration must be approved and implemented before a hosted pilot.
 - Configure the webhook verify token and signing secret through protected server bindings. Provision a tenant-scoped WhatsApp channel and its assistant assignment. Add the verified app account, phone number, workspace and assistant IDs to the trusted route list.
