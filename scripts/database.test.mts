@@ -574,13 +574,16 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
             });
             assert.ifError(preflight.error);
             assert.equal(preflight.status, 1, gate);
+            if (gate === "AGENTFLOW_WHATSAPP_AI_TURNS_PER_HOUR") {
+              assert.match(preflight.stderr, /automatic replies require a valid hourly AI attempt limit/);
+              assert.doesNotMatch(preflight.stdout, /WhatsApp worker route check/);
+              continue;
+            }
             assert.match(preflight.stdout, /automationBlocked: 1/);
             assert.match(preflight.stdout, /ready: 0/);
             assert.match(preflight.stdout, /unmatched: 0/);
             assert.match(preflight.stdout, /sendingEnabled: false/);
             assert.match(preflight.stdout, /generationEnabled: true/);
-            assert.match(preflight.stdout, gate === "AGENTFLOW_WHATSAPP_AI_TURNS_PER_HOUR"
-              ? /invalidHourlyLimit: true/ : /invalidHourlyLimit: false/);
           } finally {
             process.env[gate] = controls[gate];
           }
