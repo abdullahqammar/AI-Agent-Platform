@@ -38,26 +38,15 @@ const threadPageSize = 40;
 const historyCursor = z.tuple([z.iso.datetime({ precision: 6 }).refine(value => !value.startsWith("0000")), z.uuid()]);
 
 type Props = PageProps<"/workspaces/[businessId]/assistant">;
-async function Studio({ params, searchParams }: Props) {
-  const { businessId } = await params;
-  const query = await searchParams;
-  const ids = z
-    .object({
-      agent: z.uuid().optional(),
-      thread: z.uuid().optional(),
-      version: z.coerce.number().int().positive().optional(),
-    })
-    .safeParse(query);
-  if (!ids.success) notFound();
-  const { agent, thread, version } = ids.data;
-  const parseCursor = (value: string | string[] | undefined) =>
-    typeof value === "string" && value.length === 64 ? historyCursor.safeParse(value.split("_")).data : undefined;
-  const cursor = parseCursor(query.beforeMessage);
-  const threadCursor = parseCursor(query.beforeThread);
-  if ((query.beforeMessage !== undefined && (!thread || !cursor)) ||
-      (query.beforeThread !== undefined && (!agent || !threadCursor))) notFound();
-  const base = `/workspaces/${businessId}/assistant`;
-  const data = await asAssistantManager(businessId, async ({ tx, membershipId }) => {
+async function readStudio(businessId: string, selection: {
+  agent?: string; thread?: string;
+  cursor?: z.infer<typeof historyCursor>; threadCursor?: z.infer<typeof historyCursor>;
+}) {
+  const { agent, thread, cursor, threadCursor } = selection;
+  let authorized = false;
+  return asAssistantManager(businessId, async ({ tx, membershipId }) => {
+    authorized = true;
+    await tx.execute(sql`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`);
     const agents = await tx.execute(
       sql`select id,name,active,published_version,tested_version from agents order by created_at`,
     );
@@ -101,8 +90,38 @@ async function Studio({ params, searchParams }: Props) {
     return { agents, versions, threads, selected, messages, assignment, facts, preference, managed: await usesManagedModel(tx, businessId) };
   }).catch((error) => {
     if (error instanceof TenantAccessDenied) notFound();
+    const cause = error instanceof Error ? error.cause : undefined;
+    if (authorized && cause instanceof Error && "code" in cause &&
+        (cause.code === "55P03" || cause.code === "57014")) return undefined;
     throw error;
   });
+}
+
+async function Studio({ params, searchParams }: Props) {
+  const { businessId } = await params;
+  const query = await searchParams;
+  const ids = z
+    .object({
+      agent: z.uuid().optional(),
+      thread: z.uuid().optional(),
+      version: z.coerce.number().int().positive().optional(),
+    })
+    .safeParse(query);
+  if (!ids.success) notFound();
+  const { agent, thread, version } = ids.data;
+  const parseCursor = (value: string | string[] | undefined) =>
+    typeof value === "string" && value.length === 64 ? historyCursor.safeParse(value.split("_")).data : undefined;
+  const cursor = parseCursor(query.beforeMessage);
+  const threadCursor = parseCursor(query.beforeThread);
+  if ((query.beforeMessage !== undefined && (!thread || !cursor)) ||
+      (query.beforeThread !== undefined && (!agent || !threadCursor))) notFound();
+  const base = `/workspaces/${businessId}/assistant`;
+  const data = await readStudio(businessId, { agent, thread, cursor, threadCursor });
+  if (!data) return <main className="assistant-studio">
+    <Link href={`/workspaces/${businessId}/inbox`}>Staff handoffs</Link>
+    <h1>Business assistants</h1>
+    <p role="alert">The assistant studio could not be loaded. Reload this page to try again.</p>
+  </main>;
   const current = data.agents.find((a) => a.id === agent);
   const row =
     data.versions.find(
