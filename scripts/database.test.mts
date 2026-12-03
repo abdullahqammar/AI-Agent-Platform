@@ -681,7 +681,9 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal(requests, 2);
         const dispatch = { graphVersion: "v23.0", resolveCredential: async () => "synthetic-token",
           send: (async () => Response.json({ messages: [{ id: "wamid.scheduled-dispatch" }] })) as typeof fetch };
-        assert.equal((await runWhatsAppCycle(client, [route], { dispatch })).dispatch, 1);
+        const sentCycle = await runWhatsAppCycle(client, [route], { dispatch });
+        assert.equal(sentCycle.dispatch, 1);
+        assert.deepEqual(sentCycle.dispatchOutcomes, { accepted: 1, uncertain: 0, blocked: 0 });
         assert.equal((await runWhatsAppCycle(client, [route], { dispatch })).dispatch, 0);
         process.env.AGENTFLOW_WHATSAPP_AI_TURNS_PER_HOUR = "10";
         process.env.AGENTFLOW_WHATSAPP_AI_DAILY_BUDGETS = JSON.stringify({ [a]: 20 });
