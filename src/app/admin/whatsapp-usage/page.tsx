@@ -8,13 +8,13 @@ import { formatMicrodollars } from "@/lib/whatsapp/cost-format";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
 import { whatsappDailyBudget } from "@/lib/whatsapp/pricing";
 
-async function Usage() {
-  const session = await verifiedSession();
-  if (!session) notFound();
-
-  const report = await getConnection().begin("read only", async tx => {
-    const [admin] = await tx`select 1 from platform_admins where user_id=${session.user.id}`;
+async function readUsage(userId: string) {
+  let authorized = false;
+  return await getConnection().begin("isolation level repeatable read read only", async tx => {
+    await tx`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`;
+    const [admin] = await tx`select 1 from platform_admins where user_id=${userId}`;
     if (!admin) return null;
+    authorized = true;
     const groups = [];
     const unresolved = [];
     const budgets = [];
@@ -52,8 +52,23 @@ async function Usage() {
     unresolved.sort((a, b) => a.name.localeCompare(b.name) || a.workspaceId.localeCompare(b.workspaceId));
     budgets.sort((a, b) => a.name.localeCompare(b.name) || a.workspaceId.localeCompare(b.workspaceId));
     return { groups, unresolved, budgets };
+  }).catch((error: unknown) => {
+    if (authorized && error instanceof Error && "code" in error &&
+        (error.code === "55P03" || error.code === "57014")) return undefined;
+    throw error;
   });
-  if (!report) notFound();
+}
+
+async function Usage() {
+  const session = await verifiedSession();
+  if (!session) notFound();
+  const report = await readUsage(session.user.id);
+  if (report === null) notFound();
+  if (!report) return <main className="assistant-studio">
+    <Link href="/admin">Platform administration</Link>
+    <h1>WhatsApp AI usage</h1>
+    <p role="alert">The usage report timed out. Reload this page to try again.</p>
+  </main>;
 
   return <main className="assistant-studio">
     <Link href="/admin">Platform administration</Link>
