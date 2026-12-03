@@ -15,8 +15,8 @@ test("worker overlaps different workspaces and keeps routes within a workspace s
           if (started.length === 1) await releaseFirst.promise;
           if (values[0] === "second") otherStarted.resolve();
         }
-        if (query[0].includes("select whatsapp_suspended") && values[0] === "first") {
-          return [{ whatsapp_suspended: true }];
+        if (query[0].includes("select b.whatsapp_suspended") && values[0] !== "12348") {
+          return [{ whatsapp_suspended: values[0] === "12346", channel_registered: false }];
         }
         return [];
       }),
@@ -34,5 +34,5 @@ test("worker overlaps different workspaces and keeps routes within a workspace s
     await cycle;
   }
   assert.deepEqual(started, ["first", "second", "first"]);
-  assert.equal((await cycle).failedRoutes, 1);
+  assert.equal((await cycle).failedRoutes, 2);
 });

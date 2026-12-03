@@ -13,6 +13,15 @@ async function candidates(client: Client, route: WhatsAppRoute, dispatch: boolea
   return client.begin(async tx => {
     await tx`select set_config('agentflow.business_id', ${route.businessId}, true),
       set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
+    const [service] = await tx`
+      select b.whatsapp_suspended,exists (
+        select 1 from channel_connections ch where ch.business_id=b.id
+          and ch.provider='whatsapp' and ch.external_account_id=${route.phoneNumberId}
+      ) as channel_registered
+      from businesses b where b.id=${route.businessId}`;
+    if (!service || (!service.whatsapp_suspended && !service.channel_registered)) {
+      throw new Error("WhatsApp route unavailable");
+    }
     const recovered = await tx`
       with expired as (
         select attempt.source_message_id,c.id as thread
@@ -35,8 +44,6 @@ async function candidates(client: Client, route: WhatsAppRoute, dispatch: boolea
       )
       insert into audit_events(business_id,action,target_id)
       select ${route.businessId},'whatsapp.automation.lease_expired',thread from changed returning id`;
-    const [service] = await tx`select whatsapp_suspended from businesses where id=${route.businessId}`;
-    if (!service) throw new Error("WhatsApp route workspace unavailable");
     if (service.whatsapp_suspended) return { expired: recovered.length, queued: [], inbound: [] };
     const queued = dispatch ? await tx<{ id: string }[]>`
       select m.id from whatsapp_outbox o join messages m on m.business_id=o.business_id and m.id=o.message_id
