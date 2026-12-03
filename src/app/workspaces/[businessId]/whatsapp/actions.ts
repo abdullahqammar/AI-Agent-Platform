@@ -6,7 +6,7 @@ import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { sealCredential } from "@/lib/assistant/credential-vault";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
-import { whatsappCredentialRef, whatsappCredentialRevision } from "@/lib/whatsapp/credentials";
+import { whatsappCredentialRef, whatsappCredentialRevision, whatsappToken } from "@/lib/whatsapp/credentials";
 import { withWorkspaceRoles } from "../assistant/store";
 
 const metaId = z.string().trim().regex(/^[0-9]{5,32}$/);
@@ -66,7 +66,7 @@ export async function saveWhatsAppCredential(businessId: string, channelId: stri
     if (action === "rotate") {
       if (!configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).some(route =>
         route.businessId === businessId && route.phoneNumberId === channel.external_account_id)) return "channel";
-      const token = z.string().trim().regex(/^[!-~]{12,2048}$/).safeParse(form.get("token"));
+      const token = z.string().trim().pipe(whatsappToken).safeParse(form.get("token"));
       if (!token.success) return "invalid";
       try { envelope = sealCredential(ref, token.data); }
       catch { return "unavailable"; }

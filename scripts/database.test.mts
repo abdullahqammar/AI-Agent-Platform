@@ -1274,6 +1274,9 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           }
         });
         assert.equal(await resolveWhatsAppCredential(client, ref), "synthetic-deployment-credential");
+        process.env.AGENTFLOW_WHATSAPP_TOKEN_FIXTURE = "synthetic fixture with spaces";
+        assert.equal(await resolveWhatsAppCredential(client, ref), undefined);
+        process.env.AGENTFLOW_WHATSAPP_TOKEN_FIXTURE = "synthetic-deployment-credential";
         const envelope = sealCredential(ref, "synthetic-workspace-credential");
         await withTenant(request, permission, async ({ tx }) => {
           for (const channelId of [first, second]) {

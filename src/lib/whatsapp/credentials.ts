@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { createConnection } from "../../db/connection.ts";
 import { openCredential } from "../assistant/credential-vault.ts";
 
+export const whatsappToken = z.string().regex(/^[!-~]{12,2048}$/);
+
 export const whatsappCredentialRef = (businessId: string, channelId: string) =>
   `agentflow/channels/${businessId}/${channelId}`;
 
@@ -26,9 +28,9 @@ export async function resolveWhatsAppCredential(client: ReturnType<typeof create
         on secret.business_id=ch.business_id and secret.channel_id=ch.id
       where ch.business_id=${businessId} and ch.id=${channelId} and ch.provider='whatsapp' and ch.credential_ref=${ref}`;
     if (!row) return;
-    if (row.stored) return openCredential(ref, row);
+    if (row.stored) return whatsappToken.safeParse(openCredential(ref, row)).data;
     const bindings = z.record(z.string(), z.string().regex(/^AGENTFLOW_WHATSAPP_TOKEN_[A-Z0-9_]+$/))
       .parse(JSON.parse(process.env.AGENTFLOW_WHATSAPP_TOKEN_BINDINGS ?? "{}"));
-    return Object.hasOwn(bindings, ref) ? process.env[bindings[ref]] : undefined;
+    return Object.hasOwn(bindings, ref) ? whatsappToken.safeParse(process.env[bindings[ref]]).data : undefined;
   });
 }
