@@ -161,7 +161,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
       await withTenant(request, permission, ({ tx }) => tx.insert(schema.channelConnections).values({
         businessId: a, provider: "whatsapp", externalAccountId: phone,
       }));
-      await Promise.all([storeWhatsAppDelivery(client, [event], [route]), storeWhatsAppDelivery(client, [event], [route])]);
+      await Promise.all([storeWhatsAppDelivery(client, [event, event], [route]), storeWhatsAppDelivery(client, [event], [route])]);
       await assert.rejects(storeWhatsAppDelivery(client, [{ ...event, id: "new" }, { ...event, accountId: "54321" }], [route]));
       await assert.rejects(storeWhatsAppWebhook(client, {
         events: [{ ...event, id: "new" }, { ...event, accountId: "54321" }],

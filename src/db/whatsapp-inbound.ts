@@ -22,12 +22,15 @@ export async function writeWhatsAppDelivery(
   events: Event[],
   byPhone: ReadonlyMap<string, WhatsAppRoute>,
 ) {
+  const recorded = new Set<string>();
   const lockedChannels = new Map<string, string>();
   const automationByPhone = new Map<string, boolean>();
   let scopedBusinessId: string | undefined;
   for (const event of events) {
     const route = byPhone.get(event.phoneNumberId);
     if (!route || route.accountId !== event.accountId) throw new Error("WhatsApp channel unavailable");
+    const duplicateKey = JSON.stringify([event.phoneNumberId, event.id, event.sender, event.body, event.occurredAt.getTime()]);
+    if (recorded.has(duplicateKey)) continue;
     if (scopedBusinessId !== route.businessId) {
       await tx.execute(sql`select set_config('agentflow.business_id', ${route.businessId}, true)`);
       scopedBusinessId = route.businessId;
@@ -46,6 +49,7 @@ export async function writeWhatsAppDelivery(
       sender: event.sender, body: event.body, occurredAt: event.occurredAt,
     }).onConflictDoNothing({ target: [whatsappInboundEvents.businessId, whatsappInboundEvents.channelId, whatsappInboundEvents.providerMessageId] })
       .returning({ id: whatsappInboundEvents.id });
+    recorded.add(duplicateKey);
     if (!stored || !route.agentId) continue;
 
     const [agent] = await tx.select({
