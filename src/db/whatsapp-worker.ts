@@ -44,7 +44,7 @@ async function candidates(client: Client, route: WhatsAppRoute, dispatch: boolea
       )
       insert into audit_events(business_id,action,target_id)
       select ${route.businessId},'whatsapp.automation.lease_expired',thread from changed returning id`;
-    if (service.whatsapp_suspended) return { expired: recovered.length, queued: [], inbound: [] };
+    if (service.whatsapp_suspended) return { expired: recovered.length, queued: [], inbound: [], paused: true };
     const queued = dispatch ? await tx<{ id: string }[]>`
       select m.id from whatsapp_outbox o join messages m on m.business_id=o.business_id and m.id=o.message_id
       join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
@@ -73,7 +73,7 @@ async function candidates(client: Client, route: WhatsAppRoute, dispatch: boolea
         and not exists (select 1 from messages m join whatsapp_outbox job on job.message_id=m.id
           where m.conversation_id=c.id and job.state in ('queued','uncertain'))
       order by latest.occurred_at,latest.id limit 10` : [];
-    return { expired: recovered.length, queued, inbound };
+    return { expired: recovered.length, queued, inbound, paused: false };
   });
 }
 
@@ -82,7 +82,7 @@ export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], 
   model?: Parameters<typeof prepareWhatsAppReply>[3];
   signal?: AbortSignal;
 }) {
-  const stats = { recovered: 0, generation: 0, dispatch: 0, failedRoutes: 0 };
+  const stats = { recovered: 0, generation: 0, dispatch: 0, failedRoutes: 0, pausedRoutes: 0 };
   const byWorkspace = new Map<string, WhatsAppRoute[]>();
   for (const route of routes) {
     if (!route.agentId) continue;
@@ -98,6 +98,7 @@ export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], 
         client, route, Boolean(options.dispatch), Boolean(options.model && whatsappAutomationEnabled(route)),
       );
       stats.recovered += jobs.expired;
+      if (jobs.paused) stats.pausedRoutes++;
       if (options.dispatch) {
         for (const job of jobs.queued) {
           if (options.signal?.aborted) return;

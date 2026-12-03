@@ -121,13 +121,13 @@ if (mode === "--purge-expired") {
         if (stats.failedRoutes) {
           nextHeartbeat = 0;
           if (now >= nextDegradedNotice) {
-            console.warn("WhatsApp worker route failures.", { failedRoutes: stats.failedRoutes, routes: routes.length });
+            console.warn("WhatsApp worker route failures.", { failedRoutes: stats.failedRoutes, pausedRoutes: stats.pausedRoutes, routes: routes.length });
             nextDegradedNotice = now + 60_000;
           }
         } else {
           nextDegradedNotice = 0;
           if (now >= nextHeartbeat) {
-            console.log("WhatsApp worker polling healthy.");
+            console.log("WhatsApp worker polling healthy.", { pausedRoutes: stats.pausedRoutes, routes: routes.length });
             nextHeartbeat = now + 60_000;
           }
         }

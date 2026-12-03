@@ -34,5 +34,7 @@ test("worker overlaps different workspaces and keeps routes within a workspace s
     await cycle;
   }
   assert.deepEqual(started, ["first", "second", "first"]);
-  assert.equal((await cycle).failedRoutes, 2);
+  const stats = await cycle;
+  assert.equal(stats.failedRoutes, 2);
+  assert.equal(stats.pausedRoutes, 1);
 });
