@@ -64,6 +64,9 @@ if (mode === "--purge-expired") {
 } else if (allowSend && (!graphVersion || !/^v\d{1,3}\.\d{1,2}$/.test(graphVersion))) {
   console.error("WhatsApp sending requires a valid Graph API version.");
   process.exitCode = 1;
+} else if (mode === "--check" && allowModel && routes.some(route => route.automaticReplies) && !whatsappAutomationLimit()) {
+  console.error("WhatsApp automatic replies require a valid hourly AI attempt limit.");
+  process.exitCode = 1;
 } else if (mode === "--check") {
   try {
     const client = createConnection();
@@ -76,8 +79,7 @@ if (mode === "--purge-expired") {
         ? "not required"
         : await readPlatformOpenAIKey(client) ? "available" : "unavailable";
       const missingDailyBudgets = [...generationWorkspaces].filter(id => whatsappDailyBudget(id) === undefined).length;
-      const invalidHourlyLimit = allowModel && routes.some(route => route.automaticReplies) && whatsappAutomationLimit() === 0;
-      console.log("WhatsApp worker route check.", { ...result, sendingEnabled: allowSend, generationEnabled: allowModel, aiCredential, missingDailyBudgets, invalidHourlyLimit });
+      console.log("WhatsApp worker route check.", { ...result, sendingEnabled: allowSend, generationEnabled: allowModel, aiCredential, missingDailyBudgets });
       if (!result.ready || result.unmatched || result.automationBlocked || result.credentialsUnavailable || result.invalidAssistantConfigurations || result.missingModelRates || result.budgetsBelowReservation || aiCredential === "unavailable" || missingDailyBudgets) {
         process.exitCode = 1;
       }
