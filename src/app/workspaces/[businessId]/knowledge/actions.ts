@@ -8,7 +8,9 @@ import { asAssistantManager } from "../assistant/store";
 
 export async function saveFact(business: string, key: string, previous: number, form: FormData) {
   const path = `/workspaces/${business}/knowledge`;
-  const action = z.enum(["save", "createFaq", "retire", "restore"]).parse(form.get("action") ?? "save");
+  const action = z.enum(["save", "createFaq", "retire", "restore"]).safeParse(form.get("action") ?? "save").data;
+  if (!action) redirect(path + "?notice=invalid");
+  const gapInput = form.get("gap");
   const fields = z.object({
     title: z.string().trim().min(1).max(2000),
     body: z.string().trim().min(1).max(6000),
@@ -16,6 +18,7 @@ export async function saveFact(business: string, key: string, previous: number, 
   if (action !== "retire" && !fields.success) redirect(path + "?notice=invalid");
 
   const saved = await asAssistantManager(business, async ({ tx, membershipId }) => {
+    await tx.execute(sql`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`);
     const libraryKey = z.uuid().parse(key);
     const [latest] = await tx.execute(sql`select d.revision,d.title,d.body,d.source_ref,root.retired_through from knowledge_documents d
       join knowledge_documents root on root.business_id=d.business_id and root.library_key=d.library_key and root.revision=1
@@ -24,7 +27,6 @@ export async function saveFact(business: string, key: string, previous: number, 
     if (!latest && action !== "save" && action !== "createFaq") return false;
     if (latest && action === "createFaq") return false;
     let sourceRef = latest?.source_ref ?? (action === "createFaq" ? "workspace-faq" : "workspace-text");
-    const gapInput = form.get("gap");
     if (action === "createFaq" && gapInput !== null) {
       const gap = z.uuid().safeParse(gapInput);
       if (!gap.success) return "gapUnavailable";
@@ -51,10 +53,22 @@ export async function saveFact(business: string, key: string, previous: number, 
       values(${business},${membershipId},${event},${String(row.id)})`);
     return true;
   }).catch((error: unknown) => {
-    const conflict = z.object({ code: z.literal("40001") });
-    if (conflict.safeParse(error).success || conflict.safeParse(error instanceof Error && error.cause).success) return false;
+    const reason = z.object({ code: z.enum(["40001", "40P01", "55P03", "57014"]) });
+    const cause = error instanceof Error ? error.cause : undefined;
+    const code = reason.safeParse(cause).data?.code ?? reason.safeParse(error).data?.code;
+    if (code === "40001") return false;
+    if (code) return "busy";
     throw error;
   });
+  if (saved === "busy") {
+    const query = new URLSearchParams({ notice: "busy" });
+    if (action === "createFaq") {
+      query.set("compose", "faq");
+      const gap = z.uuid().safeParse(gapInput);
+      if (gap.success) query.set("gap", gap.data);
+    }
+    redirect(path + "?" + query);
+  }
   if (saved === "gapUnavailable") redirect(path + "?notice=gapUnavailable");
   if (saved) {
     revalidatePath(path);

@@ -21,6 +21,7 @@ const notices = new Map([
   ["retired", "Source retired."],
   ["restored", "Source restored as a new revision."],
   ["gapUnavailable", "The source gap is unavailable or no longer confirmed. Return to Knowledge review before saving a linked FAQ."],
+  ["busy", "The knowledge change timed out. Review the current source and try again."],
   ["changed", "This source changed. Review the latest revision before editing."],
   ["invalid", "Complete both fields before saving."],
 ]);
@@ -67,7 +68,7 @@ async function Library({ params, searchParams }: Props) {
     <Link href={`/dashboard?businessId=${businessId}`}>Workspace overview</Link>
     <h1>Business Connect</h1>
     <Link href={`/workspaces/${businessId}/knowledge/review`}>Review knowledge gaps</Link>
-    {message && <p role="status">{message}</p>}
+    {message && <p role={notice === "busy" ? "alert" : "status"}>{message}</p>}
     <Catalogues business={businessId} data={catalogues}/>
     <h2>Shared knowledge</h2>
     <p>Write business facts and answers to common questions, then assign them to your assistants.</p>
