@@ -742,6 +742,29 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           await tx`select set_config('agentflow.business_id', ${b}, true)`;
           assert.equal((await readUncertainWhatsAppCosts(tx, a)).uncertain_attempts, 0);
         });
+        const nextDay = { ...event, id: "wamid.budget.next-day", sender: "1234567815" };
+        await storeWhatsAppDelivery(client, [nextDay], [route]);
+        const { sourceId, currentSpend } = await client.begin(async tx => {
+          await tx`select set_config('agentflow.business_id', ${a}, true)`;
+          const [source] = await tx`select id from messages where business_id=${a} and external_message_id=${nextDay.id}`;
+          const [total] = await tx`select coalesce(sum(coalesce(estimated_cost_micros,reserved_cost_micros,0)),0)::int as spend
+            from whatsapp_ai_attempts where business_id=${a} and created_at>=date_trunc('day',now(),'UTC')`;
+          return { sourceId: source.id, currentSpend: Number(total.spend) };
+        });
+        process.env.AGENTFLOW_WHATSAPP_AI_DAILY_BUDGETS = JSON.stringify({ [a]: currentSpend + 18 });
+        let keyReads = 0;
+        assert.deepEqual(await prepareWhatsAppReply(client, route, sourceId, {
+          resolveKey: async () => ++keyReads === 1 ? "synthetic" : undefined,
+          send: (async () => { assert.fail("Provider must remain disabled"); }) as typeof fetch,
+        }), { state: "handoff" });
+        assert.equal(keyReads, 2);
+        await withTenant(request, permission, async ({ tx }) => {
+          const [attempt] = await tx.select().from(schema.whatsappAiAttempts)
+            .where(eq(schema.whatsappAiAttempts.sourceMessageId, sourceId));
+          assert.equal(attempt.reservedCost, 18);
+          assert.equal(attempt.estimatedCost, 0);
+        });
+        process.env.AGENTFLOW_WHATSAPP_AI_DAILY_BUDGETS = JSON.stringify({ [a]: 1000 });
         const foreignSignals = await client.begin(async tx => {
           await tx`select set_config('agentflow.business_id', ${b}, true)`;
           return tx`select id from assistant_learning_signals`;
