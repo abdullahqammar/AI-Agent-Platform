@@ -14,10 +14,11 @@ import { saveWhatsAppCredential, saveWhatsAppSetup } from "./actions";
 
 type Props = PageProps<"/workspaces/[businessId]/whatsapp">;
 
-async function Setup({ params, searchParams }: Props) {
-  const { businessId } = await params;
-  const { setup, credential } = await searchParams;
-  const { business, channels } = await withWorkspaceRoles(businessId, ["Owner"], async ({ tx }) => {
+async function readWhatsAppSetup(businessId: string) {
+  let authorized = false;
+  return withWorkspaceRoles(businessId, ["Owner"], async ({ tx }) => {
+    authorized = true;
+    await tx.execute(sql`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`);
     const [business] = await tx.select({
       name: businesses.name,
       draft: businesses.whatsappSetup,
@@ -58,8 +59,22 @@ async function Setup({ params, searchParams }: Props) {
     return { business, channels };
   }).catch((error: unknown) => {
     if (error instanceof TenantAccessDenied) notFound();
+    const cause = error instanceof Error ? error.cause : undefined;
+    if (authorized && cause instanceof Error && "code" in cause &&
+        (cause.code === "55P03" || cause.code === "57014")) return undefined;
     throw error;
   });
+}
+
+async function Setup({ params, searchParams }: Props) {
+  const [{ businessId }, { setup, credential }] = await Promise.all([params, searchParams]);
+  const data = await readWhatsAppSetup(businessId);
+  if (!data) return <main className="channel-setup">
+    <Link className="channel-back" href={`/dashboard?businessId=${businessId}`}>Workspace overview</Link>
+    <h1>WhatsApp setup</h1>
+    <p role="alert">WhatsApp setup could not be loaded. Reload this page to try again.</p>
+  </main>;
+  const { business, channels } = data;
   if (!business) notFound();
 
   const routeByPhone = new Map(configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES)
