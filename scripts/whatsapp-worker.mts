@@ -72,7 +72,7 @@ if (mode === "--purge-expired") {
         : await readPlatformOpenAIKey(client) ? "available" : "unavailable";
       const missingDailyBudgets = [...generationWorkspaces].filter(id => whatsappDailyBudget(id) === undefined).length;
       const invalidHourlyLimit = allowModel && routes.some(route => route.automaticReplies) && whatsappAutomationLimit() === 0;
-      console.log("WhatsApp worker route check.", { ...result, aiCredential, missingDailyBudgets, invalidHourlyLimit });
+      console.log("WhatsApp worker route check.", { ...result, sendingEnabled: allowSend, generationEnabled: allowModel, aiCredential, missingDailyBudgets, invalidHourlyLimit });
       if (!result.ready || result.unmatched || result.automationBlocked || result.credentialsUnavailable || result.invalidAssistantConfigurations || result.missingModelRates || result.budgetsBelowReservation || aiCredential === "unavailable" || missingDailyBudgets) {
         process.exitCode = 1;
       }

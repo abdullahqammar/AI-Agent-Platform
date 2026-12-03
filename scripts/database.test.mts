@@ -577,6 +577,8 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
             assert.match(preflight.stdout, /automationBlocked: 1/);
             assert.match(preflight.stdout, /ready: 0/);
             assert.match(preflight.stdout, /unmatched: 0/);
+            assert.match(preflight.stdout, /sendingEnabled: false/);
+            assert.match(preflight.stdout, /generationEnabled: true/);
             assert.match(preflight.stdout, gate === "AGENTFLOW_WHATSAPP_AI_TURNS_PER_HOUR"
               ? /invalidHourlyLimit: true/ : /invalidHourlyLimit: false/);
           } finally {
