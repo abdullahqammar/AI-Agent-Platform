@@ -676,7 +676,9 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         });
         const scheduled = { ...event, id: "wamid.automation-scheduled", sender: "1234567893" };
         await storeWhatsAppDelivery(client, [scheduled], [route]);
-        assert.equal((await runWhatsAppCycle(client, [route], { model })).generation, 1);
+        const generatedCycle = await runWhatsAppCycle(client, [route], { model });
+        assert.equal(generatedCycle.generation, 1);
+        assert.deepEqual(generatedCycle.generationOutcomes, { queued: 1, handoff: 0 });
         assert.equal((await runWhatsAppCycle(client, [route], { model })).generation, 0);
         assert.equal(requests, 2);
         const dispatch = { graphVersion: "v23.0", resolveCredential: async () => "synthetic-token",
@@ -726,7 +728,9 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           choices: [{ message: { content: JSON.stringify({ answer: "Staff need to confirm.", handoff: true }) } }],
           usage: { prompt_tokens: 20, completion_tokens: 5 },
         })) as typeof fetch };
-        assert.deepEqual(await prepareWhatsAppReply(client, route, gapSource.id, gapModel), { state: "handoff" });
+        const handoffCycle = await runWhatsAppCycle(client, [route], { model: gapModel });
+        assert.equal(handoffCycle.generation, 1);
+        assert.deepEqual(handoffCycle.generationOutcomes, { queued: 0, handoff: 1 });
         assert.equal(await prepareWhatsAppReply(client, route, gapSource.id, gapModel), undefined);
         await withTenant(request, permission, async ({ tx }) => {
           const signals = await tx.select().from(schema.assistantLearningSignals);

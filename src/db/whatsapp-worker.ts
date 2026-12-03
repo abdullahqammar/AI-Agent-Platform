@@ -82,7 +82,9 @@ export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], 
   model?: Parameters<typeof prepareWhatsAppReply>[3];
   signal?: AbortSignal;
 }) {
-  const stats = { recovered: 0, generation: 0, dispatch: 0, failedRoutes: 0, pausedRoutes: 0, dispatchOutcomes: { accepted: 0, uncertain: 0, blocked: 0 } };
+  const stats = { recovered: 0, generation: 0, dispatch: 0, failedRoutes: 0, pausedRoutes: 0, dispatchOutcomes: { accepted: 0, uncertain: 0, blocked: 0 },
+    generationOutcomes: { queued: 0, handoff: 0 },
+  };
   const byWorkspace = new Map<string, WhatsAppRoute[]>();
   for (const route of routes) {
     if (!route.agentId) continue;
@@ -112,7 +114,11 @@ export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], 
       if (options.model) {
         for (const job of jobs.inbound) {
           if (options.signal?.aborted) return;
-          if (await prepareWhatsAppReply(client, route, job.id, options.model)) stats.generation++;
+          const outcome = await prepareWhatsAppReply(client, route, job.id, options.model);
+          if (outcome?.state === "queued" || outcome?.state === "handoff") {
+            stats.generation++;
+            stats.generationOutcomes[outcome.state]++;
+          }
         }
       }
     } catch {
