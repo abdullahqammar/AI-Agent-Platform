@@ -6,7 +6,7 @@ import { getConnection } from "@/db/connection";
 import { readUncertainWhatsAppCosts } from "@/db/whatsapp-cost-reconciliation";
 import { verifiedSession } from "@/lib/workspace";
 import { formatMicrodollars } from "@/lib/whatsapp/cost-format";
-import { configuredRoutes } from "@/lib/whatsapp/delivery";
+import { readWhatsAppRouteConfiguration } from "@/lib/whatsapp/delivery";
 import { whatsappDailyBudget } from "@/lib/whatsapp/pricing";
 
 async function readUsage(userId: string) {
@@ -19,7 +19,9 @@ async function readUsage(userId: string) {
     const groups = [];
     const unresolved = [];
     const budgets = [];
-    const workspaceIds = new Set(configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).map(route => route.businessId));
+    const routes = readWhatsAppRouteConfiguration(process.env.AGENTFLOW_WHATSAPP_ROUTES);
+    if (routes === null) return { routingInvalid: true as const };
+    const workspaceIds = new Set(routes.map(route => route.businessId));
     for (const workspaceId of workspaceIds) {
       await tx`select set_config('agentflow.business_id', ${workspaceId}, true)`;
       const [workspace] = await tx<{ name: string }[]>`select name from businesses where id=${workspaceId}`;
@@ -52,7 +54,7 @@ async function readUsage(userId: string) {
     }
     unresolved.sort((a, b) => a.name.localeCompare(b.name) || a.workspaceId.localeCompare(b.workspaceId));
     budgets.sort((a, b) => a.name.localeCompare(b.name) || a.workspaceId.localeCompare(b.workspaceId));
-    return { groups, unresolved, budgets };
+    return { routingInvalid: false as const, groups, unresolved, budgets };
   }).catch((error: unknown) => {
     if (authorized && error instanceof Error && "code" in error &&
         (error.code === "55P03" || error.code === "57014")) return undefined;
@@ -83,6 +85,16 @@ async function Usage({ searchParams }: Props) {
   return <main className="assistant-studio">
     <Link href="/admin">Platform administration</Link>
     <h1>WhatsApp AI usage</h1>
+    <section aria-labelledby="workspace-cost-lookup">
+      <h2 id="workspace-cost-lookup">Find unresolved costs by workspace</h2>
+      <form action={openCostReport}>
+        <label>Workspace ID <input name="workspace" required maxLength={36} /></label>
+        <button>Open unresolved costs</button>
+      </form>
+      {lookup === "invalid" && <p role="alert">Enter a valid workspace ID.</p>}
+      <p>Find the workspace ID in <Link href="/admin/managed-workspaces">Managed workspaces</Link>. Managed workspace reports remain available after a route is removed.</p>
+    </section>
+    {report.routingInvalid ? <p role="alert">WhatsApp deployment routing settings are invalid. Route-based usage is unavailable.</p> : <>
     <p>Today in UTC across configured WhatsApp workspaces. Costs reflect configured rates and recorded usage.</p>
     <section aria-labelledby="daily-budgets">
       <h2 id="daily-budgets">Daily AI budgets</h2>
@@ -108,12 +120,6 @@ async function Usage({ searchParams }: Props) {
     <section aria-labelledby="unresolved-costs">
       <h2 id="unresolved-costs">Unresolved AI costs</h2>
       <p>Uncertain attempts across all dates for configured WhatsApp workspaces. Reserved amounts are estimates held at execution time.</p>
-      <form action={openCostReport}>
-        <label>Workspace ID <input name="workspace" required maxLength={36} /></label>
-        <button>Open unresolved costs</button>
-      </form>
-      {lookup === "invalid" && <p role="alert">Enter a valid workspace ID.</p>}
-      <p>Find the workspace ID in <Link href="/admin/managed-workspaces">Managed workspaces</Link>. Managed workspace reports remain available after a route is removed.</p>
       {report.unresolved.length === 0 ? <p>No unresolved attempts.</p> : <ul>
         {report.unresolved.map(row => <li key={row.workspaceId}>
           <Link href={`/admin/whatsapp-usage/${row.workspaceId}`}>{row.name}</Link>
@@ -123,6 +129,7 @@ async function Usage({ searchParams }: Props) {
         </li>)}
       </ul>}
     </section>
+    </>}
   </main>;
 }
 

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getConnection } from "@/db/connection";
-import { configuredRoutes } from "@/lib/whatsapp/delivery";
+import { readWhatsAppRouteConfiguration } from "@/lib/whatsapp/delivery";
 import { verifiedSession } from "@/lib/workspace";
 
 async function readManagedWorkspaceCount(userId: string) {
@@ -28,8 +28,8 @@ async function PlatformAdministration() {
   const managedCount = await readManagedWorkspaceCount(session.user.id);
   if (managedCount === null) notFound();
 
-  const routes = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES);
-  const routedWorkspaces = new Set(routes.map(route => route.businessId)).size;
+  const routes = readWhatsAppRouteConfiguration(process.env.AGENTFLOW_WHATSAPP_ROUTES);
+  const routedWorkspaces = new Set(routes?.map(route => route.businessId)).size;
 
   return <main className="assistant-studio">
     <Link href="/workspaces">Your workspaces</Link>
@@ -44,8 +44,10 @@ async function PlatformAdministration() {
       </section>
       <section>
         <h2>WhatsApp</h2>
-        <p>Deployment routes · {routes.length}</p>
-        <p>Workspaces with configured routes · {routedWorkspaces}</p>
+        {routes === null ? <p role="alert">WhatsApp deployment routing settings are invalid.</p> : <>
+          <p>Deployment routes · {routes.length}</p>
+          <p>Workspaces with configured routes · {routedWorkspaces}</p>
+        </>}
         <Link href="/admin/whatsapp-operations">WhatsApp operations</Link>
       </section>
       <section>
