@@ -10,12 +10,13 @@ import { changeOpenAIKey } from "./actions";
 
 type Props = PageProps<"/admin/ai-credentials">;
 
-async function Credentials({ searchParams }: Props) {
-  const session = await verifiedSession();
-  if (!session) notFound();
-  const credentials = await getConnection().begin("read only", async tx => {
-    const [admin] = await tx`select 1 from platform_admins where user_id=${session.user.id}`;
+async function readCredentials(userId: string) {
+  let authorized = false;
+  return getConnection().begin("isolation level repeatable read read only", async tx => {
+    await tx`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`;
+    const [admin] = await tx`select 1 from platform_admins where user_id=${userId}`;
     if (!admin) return null;
+    authorized = true;
     const [stored] = await tx<{ encrypted_key: string | null; key_version: string | null; revision: string }[]>`
       select encrypted_key,key_version,extract(epoch from updated_at)::text as revision
       from platform_ai_credentials where provider='openai'`;
@@ -29,8 +30,23 @@ async function Credentials({ searchParams }: Props) {
       where provider='openai' and operation in ('rotate','revoke')
       order by created_at desc,id desc limit 25`;
     return { state, history, revision: stored?.revision ?? null };
+  }).catch((error: unknown) => {
+    if (authorized && error instanceof Error && "code" in error &&
+        (error.code === "55P03" || error.code === "57014")) return undefined;
+    throw error;
   });
-  if (!credentials) notFound();
+}
+
+async function Credentials({ searchParams }: Props) {
+  const session = await verifiedSession();
+  if (!session) notFound();
+  const credentials = await readCredentials(session.user.id);
+  if (credentials === null) notFound();
+  if (!credentials) return <main className="assistant-studio">
+    <Link href="/admin">Platform administration</Link>
+    <h1>AI credentials</h1>
+    <p role="alert">Credential status could not be loaded. Reload this page to try again.</p>
+  </main>;
   const model = configuredManagedModel();
   const { result } = await searchParams;
   return <main className="assistant-studio">
