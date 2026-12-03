@@ -14,13 +14,11 @@ const pageSize = 40;
 const inboxFilters = { all: "All open", unassigned: "Unassigned", mine: "Assigned to me" } as const;
 const inboxCursor = z.tuple([z.iso.datetime({ precision: 6 }).refine(value => !value.startsWith("0000")), z.uuid()]);
 
-async function Inbox({ params, searchParams }: Props) {
-  const [{ businessId }, { assignment, after, view }] = await Promise.all([params, searchParams]);
-  const filter = view === "unassigned" || view === "mine" ? view : "all";
-  const parsed = typeof after === "string" && after.length === 64 ? inboxCursor.safeParse(after.split("_")) : undefined;
-  if (after !== undefined && !parsed?.success) notFound();
-  const cursor = parsed?.data;
-  const { rows, received } = await asAssistantManager(businessId, async ({ tx, membershipId }) => {
+async function readInbox(businessId: string, filter: keyof typeof inboxFilters, cursor?: z.infer<typeof inboxCursor>) {
+  let authorized = false;
+  return asAssistantManager(businessId, async ({ tx, membershipId }) => {
+    authorized = true;
+    await tx.execute(sql`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`);
     const rows = await tx.execute<{ id: string; agent_id: string; customer: string; assistant: string;
       opened_at: string; test_mode: boolean; needs_human: boolean; provider: string; assignment_id: string | null; membership_id: string | null; assignee: string | null; can_release: boolean }>(
       sql`select c.id,c.agent_id,u.name as customer,a.name as assistant,c.test_mode,c.needs_human,ch.provider,
@@ -54,8 +52,26 @@ async function Inbox({ params, searchParams }: Props) {
     return { rows, received };
   }).catch(error => {
     if (error instanceof TenantAccessDenied) notFound();
+    const cause = error instanceof Error ? error.cause : undefined;
+    if (authorized && cause instanceof Error && "code" in cause &&
+        (cause.code === "55P03" || cause.code === "57014")) return undefined;
     throw error;
   });
+}
+
+async function Inbox({ params, searchParams }: Props) {
+  const [{ businessId }, { assignment, after, view }] = await Promise.all([params, searchParams]);
+  const filter = view === "unassigned" || view === "mine" ? view : "all";
+  const parsed = typeof after === "string" && after.length === 64 ? inboxCursor.safeParse(after.split("_")) : undefined;
+  if (after !== undefined && !parsed?.success) notFound();
+  const cursor = parsed?.data;
+  const inbox = await readInbox(businessId, filter, cursor);
+  if (!inbox) return <main className="assistant-studio">
+    <Link href={`/dashboard?businessId=${businessId}`}>Workspace overview</Link>
+    <h1>Staff handoffs</h1>
+    <p role="alert">The conversation queue could not be loaded. Reload this page to try again.</p>
+  </main>;
+  const { rows, received } = inbox;
   const last = rows[pageSize - 1];
   const next = rows.length > pageSize ? `${last.opened_at}_${last.id}` : null;
   const href = (view: keyof typeof inboxFilters, after?: string) => {
