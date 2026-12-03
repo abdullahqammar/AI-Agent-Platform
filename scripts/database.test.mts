@@ -603,12 +603,14 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           });
           return message;
         });
-        const stats = await runWhatsAppCycle(client, [
-          { ...route, businessId: "invalid-fixture-id" }, route,
-        ], { model });
+        const [stats, concurrent] = await Promise.all([
+          runWhatsAppCycle(client, [{ ...route, businessId: "invalid-fixture-id" }, route], { model }),
+          runWhatsAppCycle(client, [route], { model }),
+        ]);
         assert.equal(stats.failedRoutes, 1);
-        assert.equal(stats.recovered, 1);
-        assert.equal(stats.generation, 0);
+        assert.equal(concurrent.failedRoutes, 0);
+        assert.equal(stats.recovered + concurrent.recovered, 1);
+        assert.equal(stats.generation + concurrent.generation, 0);
         assert.equal(requests, 1);
         assert.equal((await runWhatsAppCycle(client, [route], {})).recovered, 0);
         await withTenant(request, permission, async ({ tx }) => {
