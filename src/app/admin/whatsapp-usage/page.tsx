@@ -100,12 +100,17 @@ async function Usage({ searchParams }: Props) {
       <h2 id="daily-budgets">Daily AI budgets</h2>
       <p>Today’s recorded usage includes estimates and outstanding reservations. A configured budget is required for automatic replies.</p>
       {report.budgets.length === 0 ? <p>No configured WhatsApp workspaces.</p> : <ul>
-        {report.budgets.map(row => <li key={row.workspaceId}>
-          <strong>{row.name}</strong>
-          <p>{formatMicrodollars(row.recorded)} recorded · {row.limit === undefined ? "No valid budget configured" : `${formatMicrodollars(row.limit)} daily limit`}</p>
-          {row.limit !== undefined && row.recorded >= BigInt(row.limit) && <p>Daily budget reached.</p>}
-          {row.overReservation && <p>An attempt exceeded its reservation. New AI generation is blocked for the rest of the UTC day.</p>}
-        </li>)}
+        {report.budgets.map(row => {
+          const remaining = row.limit === undefined ? undefined : BigInt(row.limit) - row.recorded;
+          return <li key={row.workspaceId}>
+            <strong>{row.name}</strong>
+            <p>{formatMicrodollars(row.recorded)} recorded · {row.limit === undefined ? "No valid budget configured" : `${formatMicrodollars(row.limit)} daily limit`}</p>
+            {remaining !== undefined && (remaining > BigInt(0)
+              ? <p>{formatMicrodollars(remaining)} remaining today</p>
+              : <p>Daily budget reached.</p>)}
+            {row.overReservation && <p>An attempt exceeded its reservation. New AI generation is blocked for the rest of the UTC day.</p>}
+          </li>;
+        })}
       </ul>}
     </section>
     {report.groups.length === 0 ? <p>No WhatsApp AI attempts recorded today.</p> : report.groups.map(row => (
