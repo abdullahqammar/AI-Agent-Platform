@@ -78,9 +78,10 @@ export async function prepareWhatsAppReply(
         and m.access_generation=${source.access_generation} and m.body is not null
         and (m.direction='inbound' or o.state='accepted')
       order by m.occurred_at desc,m.id desc limit 12`;
-    const [usage] = await tx`select count(*)::int as turns from audit_events
+    const [usage] = await tx<{ turns: number; reserved_at: string }[]>`
+      select count(*)::int as turns, statement_timestamp()::text as reserved_at from audit_events
       where business_id=${route.businessId} and action='whatsapp.automation.attempt'
-        and created_at >= now()-interval '1 hour'`;
+        and created_at >= statement_timestamp()-interval '1 hour'`;
     if (usage.turns >= whatsappAutomationLimit()) return handoff();
     const pricing = whatsappPriceConfiguration(route.businessId, config.model);
     if (!pricing) return handoff();
@@ -88,14 +89,14 @@ export async function prepareWhatsAppReply(
     const [budget] = await tx`select coalesce(sum(coalesce(estimated_cost_micros,reserved_cost_micros,0)),0)::text as consumed,
       coalesce(bool_or(estimated_cost_micros > reserved_cost_micros),false) as exceeded
       from whatsapp_ai_attempts where business_id=${route.businessId}
-        and created_at >= date_trunc('day', now() at time zone 'UTC') at time zone 'UTC'`;
+        and created_at >= date_trunc('day', ${usage.reserved_at}::timestamptz at time zone 'UTC') at time zone 'UTC'`;
     if (budget.exceeded || BigInt(budget.consumed) + BigInt(reserve) > BigInt(pricing.budget)) return handoff();
-    await tx`insert into audit_events(business_id,action,target_id)
-      values(${route.businessId},'whatsapp.automation.attempt',${source.thread})`;
+    await tx`insert into audit_events(business_id,action,target_id,created_at)
+      values(${route.businessId},'whatsapp.automation.attempt',${source.thread},${usage.reserved_at}::timestamptz)`;
     await tx`insert into whatsapp_ai_attempts(business_id,source_message_id,agent_id,model,state,lease_until,
-        price_version,input_rate_micros_per_million,output_rate_micros_per_million,reserved_cost_micros)
+        price_version,input_rate_micros_per_million,output_rate_micros_per_million,reserved_cost_micros,created_at)
       values(${route.businessId},${inboundId},${agentId},${config.model},'running',clock_timestamp()+interval '60 seconds',
-        ${pricing.price.version},${pricing.price.inputRate},${pricing.price.outputRate},${reserve})`;
+        ${pricing.price.version},${pricing.price.inputRate},${pricing.price.outputRate},${reserve},${usage.reserved_at}::timestamptz)`;
     return {
       state: "claimed" as const, serviceEpoch: service.epoch, source, config, history: [...history].reverse(),
       language, preference: language ? savedPreference : undefined, price: pricing.price,

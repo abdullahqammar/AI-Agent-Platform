@@ -702,6 +702,12 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           assert.equal(holds[0].reservedCost, 18);
           assert.equal(holds[0].estimatedCost, null);
           assert.equal(holds[0].providerRequestId, "req_synthetic502");
+          const threadId = sources.find(message => message.id === holds[0].sourceMessageId)?.conversationId;
+          assert.ok(threadId);
+          const [audit] = await tx.select().from(schema.auditEvents).where(and(
+            eq(schema.auditEvents.targetId, threadId), eq(schema.auditEvents.action, "whatsapp.automation.attempt"),
+          ));
+          assert.equal(audit.createdAt.toISOString(), holds[0].createdAt.toISOString());
         });
         process.env.AGENTFLOW_WHATSAPP_AI_DAILY_BUDGETS = JSON.stringify({ [a]: 1000 });
         const gap = { ...event, id: "wamid.knowledge-gap", sender: "1234567896", body: "Do you have a verified price?" };
