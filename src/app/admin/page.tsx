@@ -5,18 +5,28 @@ import { getConnection } from "@/db/connection";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
 import { verifiedSession } from "@/lib/workspace";
 
+async function readManagedWorkspaceCount(userId: string) {
+  let authorized = false;
+  return getConnection().begin("read only", async tx => {
+    await tx`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`;
+    const [admin] = await tx`select 1 from platform_admins where user_id=${userId}`;
+    if (!admin) return null;
+    authorized = true;
+    const [counts] = await tx<{ managed: string }[]>`
+      select count(*)::text as managed from managed_workspace_provisions`;
+    return counts.managed;
+  }).catch((error: unknown) => {
+    if (authorized && error instanceof Error && "code" in error &&
+        (error.code === "55P03" || error.code === "57014")) return undefined;
+    throw error;
+  });
+}
+
 async function PlatformAdministration() {
   const session = await verifiedSession();
   if (!session) notFound();
-
-  const summary = await getConnection().begin("read only", async tx => {
-    const [admin] = await tx`select 1 from platform_admins where user_id=${session.user.id}`;
-    if (!admin) return null;
-    const [counts] = await tx<{ managed: string }[]>`
-      select count(*)::text as managed from managed_workspace_provisions`;
-    return counts;
-  });
-  if (!summary) notFound();
+  const managedCount = await readManagedWorkspaceCount(session.user.id);
+  if (managedCount === null) notFound();
 
   const routes = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES);
   const routedWorkspaces = new Set(routes.map(route => route.businessId)).size;
@@ -27,7 +37,9 @@ async function PlatformAdministration() {
     <div className="managed-console-grid">
       <section>
         <h2>Businesses</h2>
-        <p>Managed workspaces provisioned · {summary.managed}</p>
+        {managedCount === undefined
+          ? <p role="status">Managed workspace count is temporarily unavailable.</p>
+          : <p>Managed workspaces provisioned · {managedCount}</p>}
         <Link href="/admin/managed-workspaces">Manage workspaces</Link>
       </section>
       <section>
