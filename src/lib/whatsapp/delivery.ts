@@ -75,6 +75,17 @@ export function readWhatsAppRouteConfiguration(value: string | undefined): Whats
   }
 }
 
+let deploymentRoutes: { value: string | undefined; routes: readonly Readonly<WhatsAppRoute>[] | null } | undefined;
+
+export function readDeploymentWhatsAppRoutes() {
+  const value = process.env.AGENTFLOW_WHATSAPP_ROUTES;
+  if (!deploymentRoutes || deploymentRoutes.value !== value) {
+    const routes = readWhatsAppRouteConfiguration(value);
+    deploymentRoutes = { value, routes: routes && Object.freeze(routes.map(route => Object.freeze(route))) };
+  }
+  return deploymentRoutes.routes;
+}
+
 export function configuredRoutes(value: string | undefined): WhatsAppRoute[] {
   return readWhatsAppRouteConfiguration(value) ?? [];
 }

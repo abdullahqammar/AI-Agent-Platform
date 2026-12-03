@@ -1,4 +1,4 @@
-import { configuredRoutes, decodeWhatsAppWebhook, readWhatsAppRouteConfiguration } from "../src/lib/whatsapp/delivery.ts";
+import { configuredRoutes, decodeWhatsAppWebhook, readDeploymentWhatsAppRoutes, readWhatsAppRouteConfiguration } from "../src/lib/whatsapp/delivery.ts";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
@@ -106,4 +106,24 @@ test("a mixed webhook returns messages and receipts together and rejects invalid
   assert.equal(decoded?.receipts[0].providerMessageId, "wamid.outbound");
   payload.entry[0].changes[0].value.metadata.phone_number_id = "invalid";
   assert.equal(decodeWhatsAppWebhook(Buffer.from(JSON.stringify(payload))), null);
+});
+
+test("webhook routing reuses only the current validated configuration", () => {
+  const old = process.env.AGENTFLOW_WHATSAPP_ROUTES;
+  try {
+    process.env.AGENTFLOW_WHATSAPP_ROUTES = JSON.stringify([{
+      businessId: "73179cd5-eaf8-4cea-8f22-5cfa1742d201", accountId: "12345", phoneNumberId: "98765",
+    }]);
+    const active = readDeploymentWhatsAppRoutes();
+    assert.equal(active?.[0].phoneNumberId, "98765");
+    assert.equal(readDeploymentWhatsAppRoutes(), active);
+    assert.ok(Object.isFrozen(active?.[0]));
+    process.env.AGENTFLOW_WHATSAPP_ROUTES = "{";
+    assert.equal(readDeploymentWhatsAppRoutes(), null);
+    delete process.env.AGENTFLOW_WHATSAPP_ROUTES;
+    assert.deepEqual(readDeploymentWhatsAppRoutes(), []);
+  } finally {
+    if (old === undefined) delete process.env.AGENTFLOW_WHATSAPP_ROUTES;
+    else process.env.AGENTFLOW_WHATSAPP_ROUTES = old;
+  }
 });

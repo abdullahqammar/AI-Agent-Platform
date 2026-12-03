@@ -1,6 +1,6 @@
 import { getConnection } from "@/db/connection";
 import { storeWhatsAppWebhook } from "@/db/whatsapp-webhook";
-import { decodeWhatsAppWebhook, readWhatsAppRouteConfiguration } from "@/lib/whatsapp/delivery";
+import { decodeWhatsAppWebhook, readDeploymentWhatsAppRoutes } from "@/lib/whatsapp/delivery";
 import { hasWhatsAppSignature, readWhatsappWebhookBody, whatsappChallenge, whatsappSignatureValid } from "@/lib/whatsapp/webhook";
 
 const headers = { "Cache-Control": "no-store" };
@@ -31,7 +31,7 @@ export async function POST(request: Request) {
   if (!delivery) return new Response(null, { status: 400, headers });
   const { events, receipts } = delivery;
   if (events.length === 0 && receipts.length === 0) return new Response(null, { status: 200, headers });
-  const routes = readWhatsAppRouteConfiguration(process.env.AGENTFLOW_WHATSAPP_ROUTES);
+  const routes = readDeploymentWhatsAppRoutes();
   if (!routes?.length) return new Response(null, { status: 503, headers });
   try {
     await storeWhatsAppWebhook(getConnection(), delivery, routes);

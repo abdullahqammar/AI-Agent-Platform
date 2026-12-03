@@ -8,7 +8,7 @@ import type { decodeWhatsAppWebhook, WhatsAppRoute } from "../lib/whatsapp/deliv
 export async function storeWhatsAppWebhook(
   client: ReturnType<typeof createConnection>,
   delivery: NonNullable<ReturnType<typeof decodeWhatsAppWebhook>>,
-  routes: WhatsAppRoute[],
+  routes: readonly Readonly<WhatsAppRoute>[],
 ) {
   const byPhone = new Map(routes.map(route => [route.phoneNumberId, route]));
   await drizzle(client).transaction(async tx => {
