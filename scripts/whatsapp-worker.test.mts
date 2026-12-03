@@ -38,3 +38,26 @@ test("worker overlaps different workspaces and keeps routes within a workspace s
   assert.equal(stats.failedRoutes, 2);
   assert.equal(stats.pausedRoutes, 1);
 });
+
+test("shutdown drains active workspace polls without opening the next workspace", async () => {
+  const shutdown = new AbortController();
+  const release = Promise.withResolvers<void>();
+  let started = 0;
+  const client = {
+    begin: async () => {
+      started++;
+      await release.promise;
+      return { expired: 0, queued: [], inbound: [], paused: false };
+    },
+  } as unknown as ReturnType<typeof createConnection>;
+  const routes = ["first", "second", "third"].map(businessId => ({
+    businessId, agentId: "fixture", accountId: "12345", phoneNumberId: "12346",
+  }));
+
+  const result = runWhatsAppCycle(client, routes, { signal: shutdown.signal });
+  shutdown.abort();
+  release.resolve();
+
+  assert.equal((await result).failedRoutes, 0);
+  assert.equal(started, 2);
+});
