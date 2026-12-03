@@ -42,6 +42,16 @@ Repeat the restore exercise in approved staging before launch:
 6. In **Super Admin → WhatsApp AI usage**, review unresolved attempts across UTC day boundaries. Treat the displayed reservations as estimates. Reconcile test usage with provider records, verify the approved message rules and costs, and record the release decision. Keep customer traffic disabled until known launch blockers are resolved.
 
 
+## Pilot evidence and rollback
+
+Record the deployed commit, UTC test window, workspace and internal attempt references, worker preflight result, relevant receipt timestamps, and configuration changes in the restricted pilot record. Capture the decision for each acceptance step. Keep tokens, signing secrets, customer phone numbers and message content out of the repository and shared logs.
+
+If a send or AI request has an ambiguous outcome, pause the affected workspace in **Super Admin → Managed workspaces** and disable the relevant worker operation flags in staging. Check that the service pause is recorded and that queued replies are blocked. A request already submitted to a provider can still complete. Preserve its receipt and reservation for reconciliation before authorizing any replacement send.
+
+Record separate evidence for local mocks, hosted worker behavior and live providers. Approve resumption only after reviewing unresolved deliveries, costs and any changes to staging configuration. Resuming the workspace leaves previously blocked replies blocked.
+
+Launch acceptance stays open until the approved hosted restore, worker recovery, Meta test delivery and AI usage checks have all been recorded.
+
 ## Offline AI cost review
 
 Open **Platform administration → WhatsApp AI usage → Unresolved AI costs** and select a configured workspace. Download the displayed attempts as JSON for authorized offline review. Each file includes the current page of up to 50 unresolved attempts, with UTC timestamps, internal references, model, rate version and original reservations in USD micros. Use **Next page** to review older-to-newer results. The export includes a `hasMore` flag and a `nextCursor` value when another page is available.
