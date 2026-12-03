@@ -75,9 +75,16 @@ export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], 
   signal?: AbortSignal;
 }) {
   const stats = { recovered: 0, generation: 0, dispatch: 0, failedRoutes: 0 };
+  const byWorkspace = new Map<string, WhatsAppRoute[]>();
   for (const route of routes) {
-    if (options.signal?.aborted) break;
     if (!route.agentId) continue;
+    const workspaceRoutes = byWorkspace.get(route.businessId);
+    if (workspaceRoutes) workspaceRoutes.push(route);
+    else byWorkspace.set(route.businessId, [route]);
+  }
+  const groups = byWorkspace.values();
+
+  async function processRoute(route: WhatsAppRoute) {
     try {
       const jobs = await candidates(
         client, route, Boolean(options.dispatch), Boolean(options.model && whatsappAutomationEnabled(route)),
@@ -85,13 +92,13 @@ export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], 
       stats.recovered += jobs.expired;
       if (options.dispatch) {
         for (const job of jobs.queued) {
-          if (options.signal?.aborted) return stats;
+          if (options.signal?.aborted) return;
           if (await dispatchWhatsAppReply(client, route, job.id, options.dispatch)) stats.dispatch++;
         }
       }
       if (options.model) {
         for (const job of jobs.inbound) {
-          if (options.signal?.aborted) return stats;
+          if (options.signal?.aborted) return;
           if (await prepareWhatsAppReply(client, route, job.id, options.model)) stats.generation++;
         }
       }
@@ -99,6 +106,17 @@ export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], 
       stats.failedRoutes++;
     }
   }
+
+  async function processWorkspaces() {
+    for (const workspaceRoutes of groups) {
+      for (const route of workspaceRoutes) {
+        if (options.signal?.aborted) return;
+        await processRoute(route);
+      }
+    }
+  }
+
+  await Promise.all([processWorkspaces(), processWorkspaces()]);
   return stats;
 }
 
