@@ -15,8 +15,6 @@ export async function reviewWhatsAppPreference(
 ) {
   z.uuid().parse(agentId);
   z.uuid().parse(threadId);
-  const action = z.enum(["save", "remove"]).parse(form.get("action"));
-  const language = action === "save" ? z.string().parse(form.get("language")) : null;
   const duration = preferenceRetentionDays();
   const path = `/workspaces/${businessId}/assistant?agent=${agentId}&thread=${threadId}`;
   const updated = await asAssistantManager(businessId, async ({ tx, membershipId }) => {
@@ -26,6 +24,10 @@ export async function reviewWhatsAppPreference(
       where c.business_id=${businessId} and c.id=${threadId} and c.agent_id=${agentId}
         and ch.provider='whatsapp' and not c.test_mode`);
     if (!scope) return "missing";
+    const action = z.enum(["save", "remove"]).safeParse(form.get("action")).data;
+    const submittedLanguage = form.get("language");
+    if (!action || (action === "save" && (typeof submittedLanguage !== "string" || !submittedLanguage))) return "invalid";
+    const language = action === "save" && typeof submittedLanguage === "string" ? submittedLanguage : null;
     if (language !== null && (!duration || !preferredLanguages().has(language))) return "disabled";
     const match = sql`business_id=${businessId} and customer_id=${scope.customer_id}
       and channel_id=${scope.channel_id} and agent_id=${agentId}

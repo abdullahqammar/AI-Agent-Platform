@@ -150,12 +150,13 @@ async function Studio({ params, searchParams }: Props) {
       {thread && (
         <section className="chat-panel">
           <h2>Conversation with {String(data.selected?.name)}</h2>
-          {data.selected?.provider === "whatsapp" && <details>
+          {data.selected?.provider === "whatsapp" && <details open={Boolean(query.preference)}>
             <summary>Customer preference</summary>
             <p>{retention ? `Save the customer’s confirmed reply language for this assistant for ${retention} days.` : "Saving preferences requires a configured retention policy."}</p>
             {query.preference === "save" && <p role="status">Preference saved.</p>}
             {query.preference === "remove" && <p role="status">Preference removed.</p>}
             {query.preference === "stale" && <p role="alert">This preference changed after you opened it. Review the current preference before submitting again.</p>}
+            {query.preference === "invalid" && <p role="alert">Choose a preferred language or an available preference action and try again.</p>}
             {query.preference === "disabled" && <p role="alert">Saving this language is unavailable under the current preference policy.</p>}
             {savedPreference && <>
               <p>Saved language · {savedLanguageLabel ?? savedPreference.language}</p>
