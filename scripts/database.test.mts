@@ -6,7 +6,8 @@ import { countExpiredCustomerPreferences, purgeExpiredCustomerPreferences } from
 import { sealCredential } from "../src/lib/assistant/credential-vault.ts";
 import { resolveWhatsAppCredential, whatsappCredentialRef } from "../src/lib/whatsapp/credentials.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { and, eq, inArray } from "drizzle-orm";
@@ -219,6 +220,56 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
       assert.equal((await findDelayedInbound()).length, 0);
       await storeWhatsAppWebhook(client, delayedBatch, [route, secondRoute]);
       assert.equal((await findDelayedInbound()).length, 1);
+    });
+
+    await t.test("worker process recovers a missing route and exits gracefully on SIGTERM", async () => {
+      const phoneNumberId = String(randomInt(100000000, 999999999));
+      const worker = spawn(process.execPath, ["scripts/whatsapp-worker.mts", "--run"], {
+        env: { ...process.env, AGENTFLOW_WHATSAPP_WORKER_SEND: "false", AGENTFLOW_WHATSAPP_WORKER_GENERATE: "false",
+          AGENTFLOW_PURGE_EXPIRED_CUSTOMER_PREFERENCES: "false",
+          AGENTFLOW_WHATSAPP_ROUTES: JSON.stringify([{ businessId: a, accountId: "12345", phoneNumberId, agentId: ownAgent }]) },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      const closed = once(worker, "close");
+      const failed = Promise.withResolvers<void>();
+      const healthy = Promise.withResolvers<void>();
+      let output = "";
+      worker.stdout.on("data", chunk => {
+        output += String(chunk);
+        if (output.includes("WhatsApp worker polling healthy.")) healthy.resolve();
+      });
+      worker.stderr.on("data", chunk => {
+        if (String(chunk).includes("WhatsApp worker cycle failed. Retrying polling.")) failed.resolve();
+      });
+      async function waitForEvent(event: Promise<void>, label: string) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            event,
+            closed.then(() => { throw new Error("Worker exited before " + label); }),
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(() => reject(new Error("Timed out waiting for " + label)), 10_000);
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      try {
+        await waitForEvent(failed.promise, "route failure");
+        await withTenant(request, permission, ({ tx }) => tx.insert(schema.channelConnections).values({
+          businessId: a, provider: "whatsapp", externalAccountId: phoneNumberId,
+        }));
+        await waitForEvent(healthy.promise, "polling recovery");
+        assert.equal(worker.kill("SIGTERM"), true);
+        const [code, signal] = await once(worker, "close", { signal: AbortSignal.timeout(8000) });
+        assert.equal(code, 0);
+        assert.equal(signal, null);
+        assert.match(output, /AgentFlow WhatsApp worker stopped/);
+      } finally {
+        if (worker.exitCode === null && worker.signalCode === null) worker.kill("SIGKILL");
+        await closed;
+      }
     });
 
     await t.test("routed WhatsApp text creates one staff thread per sender across retries", async () => {
