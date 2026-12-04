@@ -100,7 +100,7 @@ async function Setup({ params, searchParams }: Props) {
         <span className="channel-icon"><MessageCircle size={25} aria-hidden="true" /></span>
         <div><h1>WhatsApp setup</h1><p>{business.name}</p></div>
       </div>
-      {business.suspended && <p className="alert-card" role="status">WhatsApp replies are paused. {routes !== null && "Incoming messages are retained. "}Contact your AgentFlow onboarding representative to resume service.</p>}
+      {business.suspended && <p className="alert-card" role="status">WhatsApp replies are paused. Messages already sent to WhatsApp may still be delivered. Contact your AgentFlow onboarding representative to resume service.</p>}
       <div className="channel-grid">
         <section className="channel-card" aria-labelledby="account-details">
           <h2 id="account-details">Business account details</h2>

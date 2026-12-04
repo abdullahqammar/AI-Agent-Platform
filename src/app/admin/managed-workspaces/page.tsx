@@ -208,6 +208,9 @@ async function ManagedWorkspaces({ searchParams }: Props) {
                 <button name="action" value={workspace.suspended ? "resume" : "pause"}>
                   {workspace.suspended ? "Resume WhatsApp" : "Pause WhatsApp"}
                 </button>
+                <small>{workspace.suspended
+                  ? "Resuming keeps previously blocked replies blocked."
+                  : "Pausing blocks queued replies. Replies already submitted to WhatsApp may still be delivered."}</small>
               </form>
             )}
             {workspace.registrationTarget && (
