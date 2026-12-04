@@ -18,12 +18,25 @@ async function Operations({ searchParams }: Props) {
   if (!session) notFound();
 
   const routes = readWhatsAppRouteConfiguration(process.env.AGENTFLOW_WHATSAPP_ROUTES);
-  const workspace = z.uuid().optional().safeParse((await searchParams).workspace);
-  if (!workspace.success) notFound();
+  const query = await searchParams;
+  const workspace = z.uuid().optional().safeParse(query.workspace);
+  const filter = z.literal("attention").optional().safeParse(query.filter);
+  if (!workspace.success || !filter.success) notFound();
   const workspaceIds = (routes ?? []).map(route => route.businessId)
     .filter(id => !workspace.data || id === workspace.data);
   const rows = await readWhatsAppOperations(getConnection(), session.user.id, workspaceIds);
   if (rows === null) notFound();
+
+  const attentionOnly = filter.data === "attention";
+  const visibleRows = attentionOnly ? rows?.filter(row =>
+    row.uncertain_delivery > 0 || row.recent_failed_deliveries > 0 ||
+    row.recent_blocked_replies > 0 || row.expired > 0
+  ) : rows;
+  const path = "/admin/whatsapp-operations";
+  const filterQuery = new URLSearchParams();
+  if (workspace.data) filterQuery.set("workspace", workspace.data);
+  if (!attentionOnly) filterQuery.set("filter", "attention");
+  const filterUrl = filterQuery.size ? `${path}?${filterQuery}` : path;
 
   return <main className="assistant-studio">
     <Link href="/admin">Platform administration</Link>
@@ -34,7 +47,14 @@ async function Operations({ searchParams }: Props) {
     {rows === undefined && <p role="alert">Loading queue status timed out. Refresh to try again.</p>}
     {rows && routes === null && <p role="alert">WhatsApp route configuration is invalid. Check the deployed route list.</p>}
     {routes !== null && rows?.length === 0 && <p>{workspace.data ? "No configured WhatsApp routes were found for this workspace." : "No workspaces have configured WhatsApp routes."}</p>}
-    {rows?.map(row => <section key={row.workspace_id}>
+    {routes !== null && rows && rows.length > 0 && <nav aria-label="Queue filters">
+      <Link href={filterUrl}>{attentionOnly ? "Show all queue statuses" : "Show queues that need attention"}</Link>
+    </nav>}
+    {attentionOnly && rows && rows.length > 0 && <>
+      <p>Showing uncertain deliveries, recent failures or blocks, and expired AI leases.</p>
+      {visibleRows?.length === 0 && <p>No queues need attention.</p>}
+    </>}
+    {visibleRows?.map(row => <section key={row.workspace_id}>
       <h2>{row.name}</h2>
       <p>{row.whatsapp_suspended ? "WhatsApp processing paused" : "WhatsApp processing allowed"}</p>
       {row.managed && <Link href={`/admin/managed-workspaces?workspace=${row.workspace_id}`}>
