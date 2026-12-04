@@ -10,6 +10,11 @@ import { changeOpenAIKey } from "./actions";
 
 type Props = PageProps<"/admin/ai-credentials">;
 
+function credentialReadTimedOut(error: unknown) {
+  return error instanceof Error && "code" in error &&
+    (error.code === "55P03" || error.code === "57014");
+}
+
 async function readCredentials(userId: string) {
   let authorized = false;
   return getConnection().begin("isolation level repeatable read read only", async tx => {
@@ -21,18 +26,20 @@ async function readCredentials(userId: string) {
       select encrypted_key,key_version,extract(epoch from updated_at)::text as revision
       from platform_ai_credentials where provider='openai'`;
     const state = platformOpenAIKeyStatus(stored, process.env.AGENTFLOW_OPENAI_KEY);
-    const history = await tx<{
+    const history = await tx.savepoint(historyTx => historyTx<{
       id: string; operator: string; operation: "rotate" | "revoke"; occurred_at: string;
     }[]>`
       select id,actor_subject as operator,operation,
         to_char(created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') as occurred_at
       from platform_ai_credential_events
       where provider='openai' and operation in ('rotate','revoke')
-      order by created_at desc,id desc limit 25`;
+      order by created_at desc,id desc limit 25`).catch((error: unknown) => {
+      if (credentialReadTimedOut(error)) return undefined;
+      throw error;
+    });
     return { state, history, revision: stored?.revision ?? null };
   }).catch((error: unknown) => {
-    if (authorized && error instanceof Error && "code" in error &&
-        (error.code === "55P03" || error.code === "57014")) return undefined;
+    if (authorized && credentialReadTimedOut(error)) return undefined;
     throw error;
   });
 }
@@ -82,7 +89,8 @@ async function Credentials({ searchParams }: Props) {
     <section aria-labelledby="credential-history">
       <h2 id="credential-history">OpenAI credential history</h2>
       <p>Up to 25 recent rotations and revocations recorded by AgentFlow.</p>
-      {credentials.history.length === 0 ? <p>No credential changes recorded.</p> : (
+      {credentials.history === undefined ? <p role="status">Credential history could not be loaded. Reload this page to try again.</p>
+        : credentials.history.length === 0 ? <p>No credential changes recorded.</p> : (
         <ul className="whatsapp-received-list">
           {credentials.history.map(event => <li key={event.id}>
             <strong>{event.operation === "rotate" ? "Key rotated" : "Key revoked"}</strong>
