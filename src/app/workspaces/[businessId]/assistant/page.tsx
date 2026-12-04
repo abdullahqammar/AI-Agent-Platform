@@ -56,7 +56,7 @@ async function readStudio(businessId: string, selection: {
           sql`select version,settings from agent_configurations where agent_id=${agent} order by version desc`,
         )
       : [];
-    const conversationQuery = sql`select c.id,c.agent_version,c.needs_human,c.test_mode,c.closed_at,u.name,ch.provider,ch.external_account_id,b.whatsapp_suspended,
+    const conversationQuery = sql`select c.id,c.agent_version,c.needs_human,c.automation_epoch,c.test_mode,c.closed_at,u.name,ch.provider,ch.external_account_id,b.whatsapp_suspended,
       to_char(c.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as opened_at
       from conversations c
       join businesses b on b.id=c.business_id
@@ -160,7 +160,9 @@ async function Studio({ params, searchParams }: Props) {
   const historyPath = thread ? conversationPath : `${base}?agent=${agent}${version ? `&version=${version}` : ""}`;
   const formAction = act.bind(null, businessId);
   const staffAction = data.assignment && agent && thread ? respond.bind(null, businessId, agent, thread, data.assignment.id, randomUUID()) : undefined;
-  const automationAction = agent && thread ? changeWhatsAppMode.bind(null, businessId, agent, thread, data.assignment?.id ?? null) : undefined;
+  const automationAction = agent && thread && typeof data.selected?.automation_epoch === "number"
+    ? changeWhatsAppMode.bind(null, businessId, agent, thread, data.assignment?.id ?? null, data.selected.automation_epoch)
+    : undefined;
   const automationAllowed = data.selected?.provider === "whatsapp" && agent &&
     typeof data.selected.external_account_id === "string" &&
     whatsappConversationAutomationEnabled(businessId, agent, data.selected.external_account_id);

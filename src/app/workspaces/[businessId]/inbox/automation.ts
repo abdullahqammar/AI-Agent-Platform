@@ -6,9 +6,10 @@ import { z } from "zod";
 import { whatsappConversationAutomationEnabled } from "@/lib/whatsapp/automation";
 import { asAssistantManager } from "../assistant/store";
 
-export async function changeWhatsAppMode(business: string, agent: string, thread: string, assignment: string | null, form: FormData) {
+export async function changeWhatsAppMode(business: string, agent: string, thread: string, assignment: string | null, epoch: number, form: FormData) {
   z.uuid().parse(agent);
   z.uuid().parse(thread);
+  z.number().int().nonnegative().parse(epoch);
   const mode = z.enum(["takeover", "resume"]).parse(form.get("mode"));
   if (mode === "resume") z.uuid().parse(assignment);
   const result = await asAssistantManager(business, async ({ tx, membershipId }) => {
@@ -19,11 +20,11 @@ export async function changeWhatsAppMode(business: string, agent: string, thread
         select whatsapp_suspended from businesses where id=${business} for share`);
       if (!service || service.whatsapp_suspended) return "suspended";
     }
-    const [current] = await tx.execute<{ needs_human: boolean; external_account_id: string }>(sql`select c.needs_human,ch.external_account_id
+    const [current] = await tx.execute<{ needs_human: boolean; external_account_id: string; automation_epoch: number }>(sql`select c.needs_human,ch.external_account_id,c.automation_epoch
       from conversations c join channel_connections ch on ch.business_id=c.business_id and ch.id=c.channel_id
       where c.business_id=${business} and c.id=${thread} and c.agent_id=${agent}
         and c.closed_at is null and ch.provider='whatsapp' for update of c`);
-    if (!current || (mode === "resume" && !current.needs_human)) return "changed";
+    if (!current || current.automation_epoch !== epoch || (mode === "resume" && !current.needs_human)) return "changed";
     if (mode === "resume") {
       if (!whatsappConversationAutomationEnabled(business, agent, current.external_account_id)) return "disabled";
       const [eligible] = await tx.execute<{ current_version: boolean | null }>(sql`
