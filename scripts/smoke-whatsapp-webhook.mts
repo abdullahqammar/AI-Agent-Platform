@@ -99,10 +99,13 @@ try {
     await tx`select set_config('agentflow.business_id', ${randomUUID()}, true)`;
     assert.equal((await rows()).length, 0);
   });
-  const receipt = (recipientId: string) => JSON.stringify({
+  const mixedMessageId = "wamid.smoke-mixed-" + randomUUID();
+  const receipt = (recipientId: string, includeInbound = false) => JSON.stringify({
     object: "whatsapp_business_account",
     entry: [{ id: accountId, changes: [{ field: "messages", value: {
       metadata: { phone_number_id: phoneNumberId },
+      ...(includeInbound ? { messages: [{ type: "text", id: mixedMessageId, from: recipient,
+        timestamp: String(Math.floor(Date.now() / 1000)), text: { body: "Synthetic mixed delivery" } }] } : {}),
       statuses: [{ id: providerId, recipient_id: recipientId, status: "delivered",
         timestamp: String(Math.floor(Date.now() / 1000)), biz_opaque_callback_data: outboundId }],
     } }] }],
@@ -115,8 +118,16 @@ try {
     assert.equal(outbox.state, "uncertain");
   });
 
-  const validReceipt = receipt(recipient);
+  const validReceipt = receipt(recipient, true);
   const receiptSignature = sign(validReceipt);
+  await db.begin(async tx => {
+    await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
+    const jobs = await tx`select message_id from whatsapp_outbox where message_id=${outboundId} for update`;
+    assert.equal(jobs.length, 1);
+    await expectResponse(await post(validReceipt, receiptSignature), 503);
+    const inbound = await tx`select id from whatsapp_inbound_events where provider_message_id=${mixedMessageId}`;
+    assert.equal(inbound.length, 0);
+  });
   const receipts = await Promise.all([post(validReceipt, receiptSignature), post(validReceipt, receiptSignature)]);
   for (const response of receipts) await expectResponse(response, 200);
   await db.begin(async tx => {
@@ -126,6 +137,8 @@ try {
     assert.deepEqual(outbox, { state: "accepted", external_message_id: providerId });
     const events = await tx`select status from message_delivery_events where message_id=${outboundId}`;
     assert.deepEqual(Array.from(events), [{ status: "delivered" }]);
+    const inbound = await tx`select body from whatsapp_inbound_events where provider_message_id=${mixedMessageId}`;
+    assert.deepEqual(Array.from(inbound), [{ body: "Synthetic mixed delivery" }]);
   });
   console.log("WhatsApp webhook HTTP smoke checks passed.");
 } finally {
