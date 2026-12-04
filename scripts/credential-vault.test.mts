@@ -35,12 +35,15 @@ test("credential encryption authenticates the key version and revocation blocks 
     assert.equal(platformOpenAIKey({ encrypted_key: null, key_version: null }, "synthetic-deployment-key"), undefined);
     assert.equal(platformOpenAIKey(undefined, "synthetic-deployment-key"), "synthetic-deployment-key");
     process.env.AGENTFLOW_AI_ACTIVE_KEY = "v2";
-    assert.equal(sealPlatformOpenAIKey(synthetic).version, "v2");
+    const sealForV2 = sealPlatformOpenAIKey(synthetic);
+    assert.equal(sealForV2.version, "v2");
     process.env.AGENTFLOW_AI_KEYRING = JSON.stringify({ v2: second });
     assert.equal(platformOpenAIKey(row, "synthetic-deployment-key"), undefined);
     assert.equal(platformOpenAIKeyStatus(row, "synthetic-deployment-key"), "Stored key cannot be decrypted");
     process.env.AGENTFLOW_AI_ACTIVE_KEY = "missing";
     assert.equal(credentialEncryptionAvailable(), false);
+    assert.throws(() => sealPlatformOpenAIKey("synthetic-replacement"), { message: "Credential encryption key unavailable" });
+    assert.equal(platformOpenAIKey({ encrypted_key: sealForV2.encrypted, key_version: sealForV2.version }), synthetic);
     process.env.AGENTFLOW_AI_ACTIVE_KEY = "v2";
     process.env.AGENTFLOW_AI_KEYRING = "malformed";
     assert.equal(credentialEncryptionAvailable(), false);
