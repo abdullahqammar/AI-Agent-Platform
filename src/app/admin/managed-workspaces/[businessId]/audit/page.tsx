@@ -44,13 +44,14 @@ async function WorkspaceAudit({ params, searchParams }: Props) {
     <h1>WhatsApp audit history</h1>
     <p>{audit.name} · Latest platform actions first</p>
     <p><Link href={`/admin/whatsapp-operations?workspace=${businessId}`}>Open workspace WhatsApp operations</Link></p>
-    {channelId.data && <p>Channel filter <code>{channelId.data}</code> · <Link href={pageHref(filter)}>Clear channel filter</Link></p>}
-    <nav aria-label="Audit action">
+    {channelId.data ? <p>
+      Channel registrations for <code>{channelId.data}</code> · <Link href={pageHref(filter)}>Clear channel filter</Link>
+    </p> : <nav aria-label="Audit action">
       <Link aria-current={!filter ? "page" : undefined} href={path}>All actions</Link>
       {managedWhatsAppAuditAction.options.map(action => <p key={action}>
         <Link aria-current={filter === action ? "page" : undefined} href={pageHref(action)}>{labels[action]}</Link>
       </p>)}
-    </nav>
+    </nav>}
     {audit.events.length > 0 && <p>
       <a href={pageHref(filter, cursor?.join("_"), path + "/export", channelId.data)} download>Download displayed audit events (JSON)</a>
     </p>}
