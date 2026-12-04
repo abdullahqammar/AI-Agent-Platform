@@ -101,13 +101,15 @@ export async function generateAnswer(
     if (local) throw new LocalProviderError(error instanceof Error && error.name === "TimeoutError" ? "timeout" : "offline");
     throw error;
   });
-  if (local && response.status === 404) throw new LocalProviderError("modelMissing");
   if (!local && response.status === 429) {
     const failure = await readProviderJson(response, signal).catch(() => null);
     if (failure?.error?.code === "credit_balance_exhausted" || failure?.error?.code === "insufficient_quota") {
       throw new ProviderCreditsExhausted("Provider credit or quota exhausted");
     }
+  } else if (!response.ok) {
+    void response.body?.cancel().catch(() => undefined);
   }
+  if (local && response.status === 404) throw new LocalProviderError("modelMissing");
   if (!response.ok) throw new Error("Provider unavailable");
   const data = await readProviderJson(response, signal);
   return {
@@ -125,11 +127,15 @@ export async function generateAnswer(
 export async function checkLocalModel(model: AssistantConfig["model"], send: typeof fetch = fetch) {
   if (modelCatalog[model].provider !== "ollama") throw new Error("Expected a local model");
   try {
+    const signal = AbortSignal.timeout(4000);
     const response = await send("http://127.0.0.1:11434/api/tags", {
-      method: "GET", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(4000),
+      method: "GET", redirect: "error", cache: "no-store", signal,
     });
-    if (!response.ok) return "unavailable";
-    const listing = z.object({ models: z.array(z.object({ name: z.string() })) }).safeParse(await response.json());
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => undefined);
+      return "unavailable";
+    }
+    const listing = z.object({ models: z.array(z.object({ name: z.string() })) }).safeParse(await readProviderJson(response, signal));
     if (!listing.success) return "unavailable";
     return listing.data.models.some(entry => entry.name === model) ? "installed" : "missing";
   } catch {

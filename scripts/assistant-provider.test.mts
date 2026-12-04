@@ -210,3 +210,24 @@ test("oversized model responses are cancelled before JSON parsing", async () => 
   );
   assert.equal(cancelled, true);
 });
+
+test("local model availability releases oversized listings", async () => {
+  const { checkLocalModel } = await import("../src/lib/assistant/provider.ts");
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) { controller.enqueue(new Uint8Array(256 * 1024 + 1)); },
+    cancel() { cancelled = true; },
+  });
+  assert.equal(await checkLocalModel("qwen2.5:7b", async () => new Response(body)), "unavailable");
+  assert.equal(cancelled, true);
+});
+
+test("failed generation releases an unused provider response stream", async () => {
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({ cancel() { cancelled = true; } });
+  await assert.rejects(
+    generateAnswer(dentalExample, [], "Hours?", async () => new Response(body, { status: 503 }), "test-only"),
+    { message: "Provider unavailable" },
+  );
+  assert.equal(cancelled, true);
+});
