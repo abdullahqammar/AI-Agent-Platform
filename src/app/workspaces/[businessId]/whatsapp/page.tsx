@@ -110,6 +110,41 @@ async function Setup({ params, searchParams }: Props) {
     : "Channel and assistant configured";
 
   const base = `/workspaces/${businessId}`;
+  const next = (() => {
+    if (business.suspended) return {
+      title: "WhatsApp service is paused",
+      detail: "Contact your AgentFlow onboarding representative to resume service before running a delivery test.",
+    };
+    if (!business.assistantReady) return {
+      title: "Publish an AI employee",
+      detail: "Test a draft and publish it before connecting the employee to your business number.",
+      href: `${base}/assistant`, label: "Open AI employee studio",
+    };
+    if (!business.draft) return {
+      title: "Add your WhatsApp account details",
+      detail: "Enter your Meta business account and phone number IDs.",
+      href: "#account-details", label: "Go to account details",
+    };
+    if (!assigned || !routedChannel) return {
+      title: "Complete channel setup",
+      detail: "Your account details are saved. Contact your AgentFlow onboarding representative to complete the connection.",
+    };
+    if (!routedChannel.readable) return {
+      title: "Check your sending credential",
+      detail: "Complete the credential check before attempting an outbound test.",
+      href: "#channel-credentials", label: "Review channel credentials",
+    };
+    if (!routedChannel.inbound_recorded || !routedChannel.delivery_recorded) return {
+      title: routedChannel.inbound_recorded ? "Verify an outbound reply" : "Verify an inbound message",
+      detail: "Use an approved test conversation. Check the inbox and wait for a delivery receipt before using the channel with customers.",
+      href: `${base}/inbox`, label: "Open conversations",
+    };
+    return {
+      title: "Inbound and outbound activity recorded",
+      detail: "Review the recorded conversation and confirm service is approved before using the channel with customers.",
+      href: `${base}/inbox`, label: "Open conversations",
+    };
+  })();
   return (
     <main className="channel-setup">
       <Link className="channel-back" href={`/dashboard?businessId=${businessId}`}><ArrowLeft size={17} /> Workspace overview</Link>
@@ -118,6 +153,12 @@ async function Setup({ params, searchParams }: Props) {
         <div><h1>WhatsApp setup</h1><p>{business.name}</p></div>
       </div>
       {business.suspended && <p className="alert-card" role="status">WhatsApp replies are paused. Messages already sent to WhatsApp may still be delivered. Contact your AgentFlow onboarding representative to resume service.</p>}
+      <section className="channel-card channel-next" aria-labelledby="channel-next">
+        <h2 id="channel-next">{next.title}</h2>
+        <p>{next.detail}</p>
+        {next.href && (next.href.startsWith("#") ? <a className="channel-button" href={next.href}>{next.label}</a>
+          : <Link className="channel-button" href={next.href}>{next.label}</Link>)}
+      </section>
       <div className="channel-grid">
         <section className="channel-card" aria-labelledby="account-details">
           <h2 id="account-details">Business account details</h2>
@@ -141,7 +182,7 @@ async function Setup({ params, searchParams }: Props) {
           <h2 id="setup-progress">Setup progress</h2>
           <ol className="channel-checklist">
             <li><Check size={18} aria-hidden="true" /><p><strong>Workspace created</strong><span>{business.name}</span></p></li>
-            <li><Bot size={18} aria-hidden="true" /><p><strong>{business.assistantReady ? "Assistant published" : "Prepare your assistant"}</strong><Link href={`${base}/assistant`}>Manage assistants</Link></p></li>
+            <li><Bot size={18} aria-hidden="true" /><p><strong>{business.assistantReady ? "Assistant published" : "Prepare your assistant"}</strong><Link href={`${base}/assistant`}>Manage AI employees</Link></p></li>
             <li aria-current={!business.draft ? "step" : undefined}><MessageCircle size={18} aria-hidden="true" /><p><strong>{business.draft ? "Account details saved" : "Add account details"}</strong><span>{business.draft ? "Draft saved for onboarding." : "Enter your account details to start setup."}</span></p></li>
             {business.draft && <li aria-current="step">
               <Link2 size={18} aria-hidden="true" />

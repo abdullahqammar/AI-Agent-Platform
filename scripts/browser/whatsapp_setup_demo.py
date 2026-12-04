@@ -32,6 +32,8 @@ with sync_playwright() as playwright:
         owner.get_by_role("button", name="Create workspace").click()
         owner.get_by_role("navigation", name="Workspace").get_by_role("link", name="WhatsApp", exact=True).click()
         expect(owner.get_by_role("heading", name="WhatsApp setup")).to_be_visible()
+        expect(owner.get_by_role("heading", name="Publish an AI employee")).to_be_visible()
+        expect(owner.get_by_role("link", name="Open AI employee studio")).to_be_visible()
         setup_url = owner.url
         nav = owner.get_by_role("navigation", name="Workspace", exact=True)
         expect(nav.get_by_role("link", name="WhatsApp", exact=True)).to_have_attribute("aria-current", "page")
@@ -48,7 +50,8 @@ with sync_playwright() as playwright:
         owner.reload()
         expect(account).to_have_value("123456789012345")
         expect(phone).to_have_value("123456789012346")
-        expect(owner.get_by_text("Awaiting platform route authorization")).to_be_visible()
+        expect(owner.get_by_text("Awaiting platform route authorization", exact=True)).to_be_visible()
+        expect(owner.get_by_role("link", name="Open conversations", exact=True)).to_have_count(0)
         assert owner.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
         nav.get_by_role("link", name="Overview").click()

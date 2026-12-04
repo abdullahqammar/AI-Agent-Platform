@@ -258,3 +258,6 @@ nav a,nav > span { display: flex; align-items: center; gap: 11px; padding: 10px 
   background: white;
 }
 .workspace-skip:not(:focus) { clip-path: inset(50%); }
+
+.channel-next { margin-bottom: 18px; }
+.channel-next > p:last-child { margin-bottom: 0; }
