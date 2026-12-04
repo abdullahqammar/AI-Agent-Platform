@@ -849,6 +849,30 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal(await countExpiredCustomerPreferences(client, b), 0);
         assert.equal(await countExpiredCustomerPreferences(client, a), 1);
         assert.deepEqual(await purgeExpiredCustomerPreferences(client, [b]), { purged: 0, failedWorkspaces: 0 });
+        const lockedPreference = Promise.withResolvers<void>();
+        const releasePreference = Promise.withResolvers<void>();
+        const preferenceLock = client.begin(async tx => {
+          await tx`select set_config('agentflow.business_id', ${a}, true)`;
+          await tx`select id from whatsapp_customer_preferences where business_id=${a} and expires_at<=now() for update`;
+          lockedPreference.resolve();
+          await releasePreference.promise;
+        });
+        try {
+          await Promise.race([lockedPreference.promise, preferenceLock]);
+          const cleanup = spawnSync(process.execPath, ["scripts/whatsapp-worker.mts", "--purge-expired", a], {
+            env: { ...process.env, AGENTFLOW_PURGE_EXPIRED_CUSTOMER_PREFERENCES: "true",
+              AGENTFLOW_CUSTOMER_PREFERENCE_DAYS: "30" },
+            encoding: "utf8",
+            timeout: 10_000,
+          });
+          assert.ifError(cleanup.error);
+          assert.equal(cleanup.status, 0);
+          assert.match(cleanup.stdout, /purged: 0/);
+          assert.match(cleanup.stdout, /remaining: 1/);
+        } finally {
+          releasePreference.resolve();
+          await preferenceLock;
+        }
         const sweeps = await Promise.all([
           purgeExpiredCustomerPreferences(client, ["invalid-fixture-id", a, a]),
           purgeExpiredCustomerPreferences(client, [a]),

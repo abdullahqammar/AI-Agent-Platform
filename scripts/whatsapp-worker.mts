@@ -40,6 +40,8 @@ if (mode === "--purge-expired") {
           const { purged, failedWorkspaces } = await purgeExpiredCustomerPreferences(client, [workspace.data]);
           if (failedWorkspaces) throw new Error("Cleanup failed");
           console.log("Expired customer preferences removed.", { purged });
+          const remaining = await countExpiredCustomerPreferences(client, workspace.data);
+          console.log("Expired customer preferences still awaiting cleanup.", { remaining });
         }
       } finally {
         await client.end();
