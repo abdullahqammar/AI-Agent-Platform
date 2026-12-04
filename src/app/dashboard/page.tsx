@@ -35,9 +35,9 @@ async function Dashboard({ searchParams }: DashboardProps) {
     : published ? (owner ? { href: whatsapp, label: "Open WhatsApp setup" } : null)
     : draft ? { href: `${studio}?agent=${draft.id}#employee-test`, label: "Test employee" }
     : { href: `${studio}?agent=${workforce[0].id}`, label: "Review employee" };
-  return <main className="workspace">
+  return <div className="workspace">
     <WorkspaceSidebar business={business} role={role} user={session.user} />
-    <section className="workspace-main"><header><span>Workspace overview</span><span className="role-label">{role}</span></header>
+    <main id="workspace-content" tabIndex={-1} className="workspace-main"><header><span>Workspace overview</span><span className="role-label">{role}</span></header>
       <div className="workspace-body"><div className="welcome"><p className="muted">Your business workspace</p><h1>{business.name}</h1><p>Welcome, {session.user.name}. Your workspace is ready.</p></div>
         {workforce && <section className="launch-guide" aria-labelledby="launch-heading">
           <div>
@@ -68,7 +68,7 @@ async function Dashboard({ searchParams }: DashboardProps) {
         <section className="locations"><h2>Locations</h2>{locations.map(location => <article key={location.id}><MapPin size={22} /><div><h3>{location.name}</h3>{location.address && <p>{location.address}</p>}<p className="muted">{location.timezone}</p></div></article>)}</section>
 
       </div>
-    </section>
-  </main>;
+    </main>
+  </div>;
 }
 export default function Page(props: DashboardProps) { return <Suspense fallback={<p className="loading">Loading workspace…</p>}><Dashboard {...props} /></Suspense>; }

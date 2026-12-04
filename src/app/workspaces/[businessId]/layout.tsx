@@ -27,7 +27,7 @@ async function WorkspaceLayout({ children, params }: Props) {
 
   return <div className="workspace workspace-interior">
     <WorkspaceSidebar business={workspace} role={workspace.role} user={{ name: workspace.staffName, email: workspace.staffEmail }} />
-    <div className="workspace-main">{children}</div>
+    <div id="workspace-content" tabIndex={-1} className="workspace-main">{children}</div>
   </div>;
 }
 

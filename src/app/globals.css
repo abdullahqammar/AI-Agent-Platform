@@ -248,3 +248,13 @@ nav a,nav > span { display: flex; align-items: center; gap: 11px; padding: 10px 
 @media (max-width: 700px) {
   .launch-guide ol { grid-template-columns: 1fr; }
 }
+
+.workspace-skip {
+  position: fixed;
+  z-index: 10;
+  inset: 1rem auto auto 1rem;
+  padding: .65rem .9rem;
+  border-radius: .5rem;
+  background: white;
+}
+.workspace-skip:not(:focus) { clip-path: inset(50%); }
