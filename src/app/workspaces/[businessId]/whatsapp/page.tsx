@@ -9,7 +9,7 @@ import { withWorkspaceRoles } from "../assistant/store";
 import { openCredential } from "@/lib/assistant/credential-vault";
 import { whatsappAutomationEnabled } from "@/lib/whatsapp/automation";
 import { whatsappCredentialRef, whatsappCredentialRevision, whatsappToken } from "@/lib/whatsapp/credentials";
-import { configuredRoutes } from "@/lib/whatsapp/delivery";
+import { readWhatsAppRouteConfiguration } from "@/lib/whatsapp/delivery";
 import { saveWhatsAppCredential, saveWhatsAppSetup } from "./actions";
 
 type Props = PageProps<"/workspaces/[businessId]/whatsapp">;
@@ -77,14 +77,16 @@ async function Setup({ params, searchParams }: Props) {
   const { business, channels } = data;
   if (!business) notFound();
 
-  const routeByPhone = new Map(configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES)
+  const routes = readWhatsAppRouteConfiguration(process.env.AGENTFLOW_WHATSAPP_ROUTES);
+  const routeByPhone = new Map((routes ?? [])
     .filter(route => route.businessId === businessId).map(route => [route.phoneNumberId, route]));
   const manageable = channels.filter(channel => channel.referenced || channel.stored || routeByPhone.has(channel.phone));
   const routeForDraftNumber = business.draft && routeByPhone.get(business.draft.phoneNumberId);
   const draftRoute = routeForDraftNumber?.accountId === business.draft?.accountId ? routeForDraftNumber : undefined;
   const routedChannel = channels.find(channel => channel.phone === draftRoute?.phoneNumberId);
   const assigned = draftRoute?.agentId && routedChannel?.assigned_agents.includes(draftRoute.agentId);
-  const connection = !draftRoute ? "Awaiting platform route authorization"
+  const connection = routes === null ? "WhatsApp connection temporarily unavailable"
+    : !draftRoute ? "Awaiting platform route authorization"
     : !draftRoute.agentId ? "Awaiting a published assistant assignment"
     : !routedChannel ? "Awaiting channel registration"
     : !assigned ? "Awaiting a published assistant assignment"
@@ -98,7 +100,7 @@ async function Setup({ params, searchParams }: Props) {
         <span className="channel-icon"><MessageCircle size={25} aria-hidden="true" /></span>
         <div><h1>WhatsApp setup</h1><p>{business.name}</p></div>
       </div>
-      {business.suspended && <p className="alert-card" role="status">WhatsApp replies are paused. Incoming messages are retained. Contact your AgentFlow onboarding representative to resume service.</p>}
+      {business.suspended && <p className="alert-card" role="status">WhatsApp replies are paused. {routes !== null && "Incoming messages are retained. "}Contact your AgentFlow onboarding representative to resume service.</p>}
       <div className="channel-grid">
         <section className="channel-card" aria-labelledby="account-details">
           <h2 id="account-details">Business account details</h2>
@@ -127,6 +129,7 @@ async function Setup({ params, searchParams }: Props) {
             {business.draft && <li aria-current="step">
               <Link2 size={18} aria-hidden="true" />
               <p><strong>{connection}</strong>
+                {routes === null && <span>Your account details are saved. Contact your AgentFlow onboarding representative about the connection.</span>}
                 {draftRoute && assigned && <span>{business.suspended
                   ? "Automatic replies are paused with WhatsApp service."
                   : whatsappAutomationEnabled(draftRoute)
