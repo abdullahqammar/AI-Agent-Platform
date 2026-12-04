@@ -848,6 +848,20 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         });
         assert.equal(await countExpiredCustomerPreferences(client, b), 0);
         assert.equal(await countExpiredCustomerPreferences(client, a), 1);
+        const missingWorkspace = randomUUID();
+        assert.equal(await countExpiredCustomerPreferences(client, missingWorkspace), undefined);
+        for (const args of [[], ["--dry-run"]]) {
+          const missing = spawnSync(process.execPath, ["scripts/whatsapp-worker.mts", "--purge-expired", missingWorkspace, ...args], {
+            env: { ...process.env, AGENTFLOW_PURGE_EXPIRED_CUSTOMER_PREFERENCES: "true",
+              AGENTFLOW_CUSTOMER_PREFERENCE_DAYS: "30" },
+            encoding: "utf8",
+            timeout: 10_000,
+          });
+          assert.ifError(missing.error);
+          assert.equal(missing.status, 1);
+          assert.match(missing.stderr, /Workspace unavailable for expired preference cleanup/);
+          assert.doesNotMatch(missing.stdout, /purged:|expired:|remaining:/);
+        }
         assert.deepEqual(await purgeExpiredCustomerPreferences(client, [b]), { purged: 0, failedWorkspaces: 0 });
         const lockedPreference = Promise.withResolvers<void>();
         const releasePreference = Promise.withResolvers<void>();

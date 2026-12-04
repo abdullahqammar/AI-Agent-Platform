@@ -3,14 +3,15 @@ import type { createConnection } from "./connection.ts";
 export async function countExpiredCustomerPreferences(
   client: ReturnType<typeof createConnection>,
   businessId: string,
-): Promise<number> {
+): Promise<number | undefined> {
   return client.begin("read only", async tx => {
     await tx`select set_config('agentflow.business_id', ${businessId}, true),
       set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
     const [row] = await tx<{ expired: number }[]>`
-      select count(*)::int as expired from whatsapp_customer_preferences
-      where business_id=${businessId} and expires_at<=statement_timestamp()`;
-    return row.expired;
+      select (select count(*)::int from whatsapp_customer_preferences p
+        where p.business_id=b.id and p.expires_at<=statement_timestamp()) as expired
+      from businesses b where b.id=${businessId}`;
+    return row?.expired;
   });
 }
 

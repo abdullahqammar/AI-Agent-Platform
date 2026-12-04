@@ -33,15 +33,17 @@ if (mode === "--purge-expired") {
     try {
       const client = createConnection();
       try {
-        if (dryRun) {
-          const expired = await countExpiredCustomerPreferences(client, workspace.data);
-          console.log("Expired customer preferences awaiting cleanup.", { expired });
-        } else {
-          const { purged, failedWorkspaces } = await purgeExpiredCustomerPreferences(client, [workspace.data]);
-          if (failedWorkspaces) throw new Error("Cleanup failed");
-          console.log("Expired customer preferences removed.", { purged });
-          const remaining = await countExpiredCustomerPreferences(client, workspace.data);
+        const cleanup = dryRun ? undefined : await purgeExpiredCustomerPreferences(client, [workspace.data]);
+        if (cleanup?.failedWorkspaces) throw new Error("Cleanup failed");
+        const remaining = await countExpiredCustomerPreferences(client, workspace.data);
+        if (remaining === undefined) {
+          console.error("Workspace unavailable for expired preference cleanup.");
+          process.exitCode = 1;
+        } else if (cleanup) {
+          console.log("Expired customer preferences removed.", { purged: cleanup.purged });
           console.log("Expired customer preferences still awaiting cleanup.", { remaining });
+        } else {
+          console.log("Expired customer preferences awaiting cleanup.", { expired: remaining });
         }
       } finally {
         await client.end();
