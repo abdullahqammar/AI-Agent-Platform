@@ -78,7 +78,7 @@ async function readStudio(businessId: string, selection: {
             order by m.occurred_at desc,m.id desc limit ${messagePageSize + 1}`,
         )
       : [];
-    const [assignment] = selected?.needs_human ? await tx.execute<{ id: string; reply_window_open: boolean; pending_delivery: boolean }>(sql`
+    const [assignment] = selected?.needs_human ? await tx.execute<{ id: string; reply_window_open: boolean; pending_delivery: boolean; generation_running: boolean }>(sql`
       select a.id, ${selected.provider === "whatsapp" ? sql`exists (
         select 1 from messages m where m.business_id=a.business_id and m.conversation_id=a.conversation_id
           and m.direction='inbound' and m.occurred_at between now()-interval '24 hours' and now()
@@ -86,7 +86,12 @@ async function readStudio(businessId: string, selection: {
       ${selected.provider === "whatsapp" ? sql`exists (
         select 1 from messages m join whatsapp_outbox o on o.business_id=m.business_id and o.message_id=m.id
         where m.business_id=a.business_id and m.conversation_id=a.conversation_id and o.state in ('queued','uncertain')
-      )` : sql`false`} as pending_delivery
+      )` : sql`false`} as pending_delivery,
+      ${selected.provider === "whatsapp" ? sql`exists (
+        select 1 from messages m join whatsapp_ai_attempts attempt
+          on attempt.business_id=m.business_id and attempt.source_message_id=m.id
+        where m.business_id=a.business_id and m.conversation_id=a.conversation_id and attempt.state='running'
+      )` : sql`false`} as generation_running
       from conversation_assignments a where a.business_id=${businessId} and a.conversation_id=${thread}
         and a.membership_id=${membershipId} and a.ended_at is null`) : [];
     const [preference] = selected?.provider === "whatsapp" ? await tx.execute<{ id: string; language: string; expired: boolean; expires_at: string }>(sql`
@@ -298,7 +303,7 @@ async function Studio({ params, searchParams }: Props) {
           )}
           {query.staffNotice && <p role="alert">{query.staffNotice === "busy" ? "The staff action timed out. Check the conversation and try again." : query.staffNotice === "empty" ? "Enter a reply of up to 3,000 characters." : query.staffNotice === "suspended" ? "WhatsApp service is paused for this workspace." : query.staffNotice === "pending" ? "Wait for queued replies or reconcile uncertain delivery before closing this conversation." : query.staffNotice === "window" ? "A recent customer message is required to queue a WhatsApp reply." : "The assignment changed. Check the queue before replying."}</p>}
           {query.automation === "busy" && <p role="alert">The conversation change timed out. Check the current assignment and try again.</p>}
-          {query.automation === "pending" && <p role="alert">Resolve pending delivery before resuming automation.</p>}
+          {query.automation === "pending" && <p role="alert">Wait for pending AI generation or delivery to finish before resuming automation.</p>}
           {query.automation === "suspended" && <p role="alert">WhatsApp service is paused. Automatic replies cannot resume until service is restored.</p>}
           {query.automation === "disabled" && <p role="alert">Automatic replies are disabled for this channel.</p>}
           {query.automation === "changed" && <p role="alert">The conversation changed. Check the current assignment.</p>}
@@ -316,7 +321,12 @@ async function Studio({ params, searchParams }: Props) {
               <form action={staffAction}>
                 <button name="action" value="resolve" disabled={data.assignment?.pending_delivery}>Resolve and close conversation</button>
               </form>
-              {data.selected.whatsapp_suspended !== true && <form action={automationAction}><button name="mode" value="resume" disabled={data.assignment?.pending_delivery}>Resume automatic replies</button></form>}
+              {data.selected.whatsapp_suspended !== true && <>
+                {data.assignment?.generation_running && <p role="status">Wait for the previous AI attempt to finish before resuming automatic replies.</p>}
+                <form action={automationAction}>
+                  <button name="mode" value="resume" disabled={data.assignment?.pending_delivery || data.assignment?.generation_running}>Resume automatic replies</button>
+                </form>
+              </>}
             </> : <Link href={`/workspaces/${businessId}/inbox`}>Manage assignment</Link>
           ) : data.selected?.needs_human ? (
             <>
