@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { readWhatsAppRouteConfiguration } from "../lib/whatsapp/delivery.ts";
 import type { createConnection } from "./connection.ts";
 
 type Operations = {
@@ -74,4 +76,27 @@ export function readWhatsAppOperations(
         (error.code === "55P03" || error.code === "57014")) return undefined;
     throw error;
   });
+}
+
+export const whatsAppOperationsQuery = z.object({
+  workspace: z.uuid().optional(),
+  filter: z.literal("attention").optional(),
+});
+
+export async function readWhatsAppOperationsReport(
+  client: ReturnType<typeof createConnection>,
+  userId: string,
+  query: z.infer<typeof whatsAppOperationsQuery>,
+) {
+  const routes = readWhatsAppRouteConfiguration(process.env.AGENTFLOW_WHATSAPP_ROUTES);
+  const workspaceIds = (routes ?? []).map(route => route.businessId)
+    .filter(id => !query.workspace || id === query.workspace);
+  const rows = await readWhatsAppOperations(client, userId, workspaceIds);
+  if (rows == null) return rows;
+
+  const visibleRows = query.filter === "attention" ? rows.filter(row =>
+    row.uncertain_delivery > 0 || row.recent_failed_deliveries > 0 ||
+    row.recent_blocked_replies > 0 || row.expired > 0
+  ) : rows;
+  return { routingInvalid: routes === null, configuredCount: rows.length, visibleRows };
 }

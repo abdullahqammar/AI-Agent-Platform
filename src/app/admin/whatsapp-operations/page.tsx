@@ -1,10 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { z } from "zod";
 import { getConnection } from "@/db/connection";
-import { readWhatsAppOperations } from "@/db/whatsapp-operations";
-import { readWhatsAppRouteConfiguration } from "@/lib/whatsapp/delivery";
+import { readWhatsAppOperationsReport, whatsAppOperationsQuery } from "@/db/whatsapp-operations";
 import { verifiedSession } from "@/lib/workspace";
 
 const utc = new Intl.DateTimeFormat("en", {
@@ -17,44 +15,41 @@ async function Operations({ searchParams }: Props) {
   const session = await verifiedSession();
   if (!session) notFound();
 
-  const routes = readWhatsAppRouteConfiguration(process.env.AGENTFLOW_WHATSAPP_ROUTES);
-  const query = await searchParams;
-  const workspace = z.uuid().optional().safeParse(query.workspace);
-  const filter = z.literal("attention").optional().safeParse(query.filter);
-  if (!workspace.success || !filter.success) notFound();
-  const workspaceIds = (routes ?? []).map(route => route.businessId)
-    .filter(id => !workspace.data || id === workspace.data);
-  const rows = await readWhatsAppOperations(getConnection(), session.user.id, workspaceIds);
-  if (rows === null) notFound();
+  const parsed = whatsAppOperationsQuery.safeParse(await searchParams);
+  if (!parsed.success) notFound();
+  const { workspace, filter } = parsed.data;
+  const report = await readWhatsAppOperationsReport(getConnection(), session.user.id, parsed.data);
+  if (report === null) notFound();
 
-  const attentionOnly = filter.data === "attention";
-  const visibleRows = attentionOnly ? rows?.filter(row =>
-    row.uncertain_delivery > 0 || row.recent_failed_deliveries > 0 ||
-    row.recent_blocked_replies > 0 || row.expired > 0
-  ) : rows;
+  const attentionOnly = filter === "attention";
   const path = "/admin/whatsapp-operations";
   const filterQuery = new URLSearchParams();
-  if (workspace.data) filterQuery.set("workspace", workspace.data);
+  if (workspace) filterQuery.set("workspace", workspace);
   if (!attentionOnly) filterQuery.set("filter", "attention");
   const filterUrl = filterQuery.size ? `${path}?${filterQuery}` : path;
+  const exportQuery = new URLSearchParams();
+  if (workspace) exportQuery.set("workspace", workspace);
+  if (filter) exportQuery.set("filter", filter);
+  const exportUrl = `${path}/export${exportQuery.size ? `?${exportQuery}` : ""}`;
 
   return <main className="assistant-studio">
     <Link href="/admin">Platform administration</Link>
     <h1>WhatsApp operations</h1>
-    {workspace.data && <Link href="/admin/whatsapp-operations">Show all WhatsApp workspaces</Link>}
+    {workspace && <Link href="/admin/whatsapp-operations">Show all WhatsApp workspaces</Link>}
     <p>Queue and lease status and delivery failures across workspaces with configured WhatsApp routes.</p>
     <p>Worker heartbeat and live provider health are unavailable here.</p>
-    {rows === undefined && <p role="alert">Loading queue status timed out. Refresh to try again.</p>}
-    {rows && routes === null && <p role="alert">WhatsApp route configuration is invalid. Check the deployed route list.</p>}
-    {routes !== null && rows?.length === 0 && <p>{workspace.data ? "No configured WhatsApp routes were found for this workspace." : "No workspaces have configured WhatsApp routes."}</p>}
-    {routes !== null && rows && rows.length > 0 && <nav aria-label="Queue filters">
+    {report === undefined && <p role="alert">Loading queue status timed out. Refresh to try again.</p>}
+    {report?.routingInvalid && <p role="alert">WhatsApp route configuration is invalid. Check the deployed route list.</p>}
+    {report && !report.routingInvalid && report.configuredCount === 0 && <p>{workspace ? "No configured WhatsApp routes were found for this workspace." : "No workspaces have configured WhatsApp routes."}</p>}
+    {report && !report.routingInvalid && report.configuredCount > 0 && <nav aria-label="Queue filters">
       <Link href={filterUrl}>{attentionOnly ? "Show all queue statuses" : "Show queues that need attention"}</Link>
     </nav>}
-    {attentionOnly && rows && rows.length > 0 && <>
+    {attentionOnly && report && report.configuredCount > 0 && <>
       <p>Showing uncertain deliveries, recent failures or blocks, and expired AI leases.</p>
-      {visibleRows?.length === 0 && <p>No queues need attention.</p>}
+      {report.visibleRows.length === 0 && <p>No queues need attention.</p>}
     </>}
-    {visibleRows?.map(row => <section key={row.workspace_id}>
+    {report && !report.routingInvalid && <p><a href={exportUrl} download>Download queue snapshot (JSON)</a></p>}
+    {report?.visibleRows.map(row => <section key={row.workspace_id}>
       <h2>{row.name}</h2>
       <p>{row.whatsapp_suspended ? "WhatsApp processing paused" : "WhatsApp processing allowed"}</p>
       {row.managed && <Link href={`/admin/managed-workspaces?workspace=${row.workspace_id}`}>
