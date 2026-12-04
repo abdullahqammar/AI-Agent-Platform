@@ -64,7 +64,7 @@ if (mode === "--purge-expired") {
 } else if (allowSend && (!graphVersion || !/^v\d{1,3}\.\d{1,2}$/.test(graphVersion))) {
   console.error("WhatsApp sending requires a valid Graph API version.");
   process.exitCode = 1;
-} else if (mode === "--check" && allowModel && routes.some(route => route.automaticReplies) && !whatsappAutomationLimit()) {
+} else if (allowModel && routes.some(route => route.automaticReplies) && !whatsappAutomationLimit()) {
   console.error("WhatsApp automatic replies require a valid hourly AI attempt limit.");
   process.exitCode = 1;
 } else if (mode === "--check") {

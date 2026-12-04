@@ -95,29 +95,31 @@ test("worker startup reports invalid database configuration without exposing its
   assert.doesNotMatch(result.stderr + result.stdout, /synthetic-database-setting|worker started/);
 });
 
-test("preflight rejects invalid hourly limits before opening the database", () => {
-  for (const limit of ["", "invalid-synthetic-limit", "1001"]) {
-    const result = spawnSync(process.execPath, ["scripts/whatsapp-worker.mts", "--check"], {
-      env: {
-        ...process.env,
-        DATABASE_URL: "synthetic-unavailable-database",
-        AGENTFLOW_WHATSAPP_WORKER_SEND: "false",
-        AGENTFLOW_WHATSAPP_WORKER_GENERATE: "true",
-        AGENTFLOW_WHATSAPP_AI_TURNS_PER_HOUR: limit,
-        AGENTFLOW_WHATSAPP_ROUTES: JSON.stringify([{
-          businessId: "73179cd5-eaf8-4cea-8f22-5cfa1742d201",
-          agentId: "6d35c7ed-abc5-4c09-ad0d-905a0baf6707",
-          accountId: "12345",
-          phoneNumberId: "12346",
-          automaticReplies: true,
-        }]),
-      },
-      encoding: "utf8",
-      timeout: 10000,
-    });
-    assert.ifError(result.error);
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /automatic replies require a valid hourly AI attempt limit/);
-    assert.doesNotMatch(result.stdout + result.stderr, /synthetic-|check routes against the database/);
-  }
-});
+for (const mode of ["--check", "--run"]) {
+  test(`worker ${mode} rejects invalid hourly limits before opening the database`, () => {
+    for (const limit of ["", "invalid-synthetic-limit", "1001"]) {
+      const result = spawnSync(process.execPath, ["scripts/whatsapp-worker.mts", mode], {
+        env: {
+          ...process.env,
+          DATABASE_URL: "synthetic-unavailable-database",
+          AGENTFLOW_WHATSAPP_WORKER_SEND: "false",
+          AGENTFLOW_WHATSAPP_WORKER_GENERATE: "true",
+          AGENTFLOW_WHATSAPP_AI_TURNS_PER_HOUR: limit,
+          AGENTFLOW_WHATSAPP_ROUTES: JSON.stringify([{
+            businessId: "73179cd5-eaf8-4cea-8f22-5cfa1742d201",
+            agentId: "6d35c7ed-abc5-4c09-ad0d-905a0baf6707",
+            accountId: "12345",
+            phoneNumberId: "12346",
+            automaticReplies: true,
+          }]),
+        },
+        encoding: "utf8",
+        timeout: 10000,
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /automatic replies require a valid hourly AI attempt limit/);
+      assert.doesNotMatch(result.stdout + result.stderr, /synthetic-|check routes against the database|worker started/);
+    }
+  });
+}
