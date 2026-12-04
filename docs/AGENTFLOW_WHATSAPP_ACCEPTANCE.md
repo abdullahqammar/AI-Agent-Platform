@@ -23,7 +23,7 @@ AGENTFLOW_WHATSAPP_APP_SECRET=synthetic-webhook-signing-secret \
 AGENTFLOW_WHATSAPP_ROUTES='[{"businessId":"ad309f57-d8b2-4084-acc6-04212e6b6192","accountId":"123450987","phoneNumberId":"987650123"}]' npm start
 ```
 
-In another terminal, run `node scripts/smoke-whatsapp-webhook.mts`. The test sends requests only to localhost. It verifies the subscription challenge, signature handling, invalid JSON, oversized body rejection, unknown routes and concurrent replay. It creates and removes a synthetic workspace and channel, verifies one stored inbound event, and checks that another tenant scope cannot read it. The test also holds a lock on the synthetic channel row to verify that ingestion returns a retryable 503 without storing a partial event, then accepts the same delivery after release. It sends no WhatsApp messages and uses no customer records.
+In another terminal, run `node scripts/smoke-whatsapp-webhook.mts`. The test sends requests only to localhost. It verifies the subscription challenge, signature handling, invalid JSON, oversized body rejection, unknown routes and concurrent replay. It creates and removes a synthetic workspace and channel, verifies one stored inbound event, and checks that another tenant scope cannot read it. The test also holds a lock on the synthetic channel row to verify that ingestion returns a retryable 503 without storing a partial event, then accepts the same delivery after release. A signed receipt for a different recipient leaves a synthetic outbound message uncertain. Two concurrent matching receipts reconcile it to the provider message ID and record one delivered event. The script sends no WhatsApp messages and uses no customer records.
 
 ## Database restore exercise
 

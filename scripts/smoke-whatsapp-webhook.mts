@@ -44,11 +44,14 @@ const businessId = "ad309f57-d8b2-4084-acc6-04212e6b6192";
 const accountId = "123450987";
 const phoneNumberId = "987650123";
 const messageId = "wamid.smoke-" + randomUUID();
+const recipient = "15550001234";
+const outboundId = randomUUID();
+const providerId = "wamid.smoke-outbound-" + randomUUID();
 const payload = (id: string) => JSON.stringify({
   object: "whatsapp_business_account",
   entry: [{ id: accountId, changes: [{ field: "messages", value: {
     metadata: { phone_number_id: id },
-    messages: [{ type: "text", id: messageId, from: "15550001234",
+    messages: [{ type: "text", id: messageId, from: recipient,
       timestamp: String(Math.floor(Date.now() / 1000)), text: { body: "Synthetic test message" } }],
   } }] }],
 });
@@ -60,8 +63,17 @@ try {
   await db.begin(async tx => {
     await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
     await tx`insert into businesses(id,name,timezone) values(${businessId},'Webhook smoke fixture','UTC')`;
-    await tx`insert into channel_connections(business_id,provider,external_account_id)
-      values(${businessId},'whatsapp',${phoneNumberId})`;
+    const [channel] = await tx`insert into channel_connections(business_id,provider,external_account_id)
+      values(${businessId},'whatsapp',${phoneNumberId}) returning id`;
+    const [customer] = await tx`insert into customers(business_id) values(${businessId}) returning id`;
+    await tx`insert into customer_identities(business_id,channel_id,customer_id,external_customer_id)
+      values(${businessId},${channel.id},${customer.id},${recipient})`;
+    const [thread] = await tx`insert into conversations(business_id,channel_id,customer_id)
+      values(${businessId},${channel.id},${customer.id}) returning id`;
+    await tx`insert into messages(id,business_id,channel_id,conversation_id,direction,body)
+      values(${outboundId},${businessId},${channel.id},${thread.id},'outbound','Synthetic reply')`;
+    await tx`insert into whatsapp_outbox(business_id,message_id,state)
+      values(${businessId},${outboundId},'uncertain')`;
   });
   seeded = true;
   const unknown = payload("999990123");
@@ -87,12 +99,46 @@ try {
     await tx`select set_config('agentflow.business_id', ${randomUUID()}, true)`;
     assert.equal((await rows()).length, 0);
   });
+  const receipt = (recipientId: string) => JSON.stringify({
+    object: "whatsapp_business_account",
+    entry: [{ id: accountId, changes: [{ field: "messages", value: {
+      metadata: { phone_number_id: phoneNumberId },
+      statuses: [{ id: providerId, recipient_id: recipientId, status: "delivered",
+        timestamp: String(Math.floor(Date.now() / 1000)), biz_opaque_callback_data: outboundId }],
+    } }] }],
+  });
+  const wrongRecipient = receipt("15550001235");
+  await expectResponse(await post(wrongRecipient, sign(wrongRecipient)), 200);
+  await db.begin(async tx => {
+    await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
+    const [outbox] = await tx`select state from whatsapp_outbox where message_id=${outboundId}`;
+    assert.equal(outbox.state, "uncertain");
+  });
+
+  const validReceipt = receipt(recipient);
+  const receiptSignature = sign(validReceipt);
+  const receipts = await Promise.all([post(validReceipt, receiptSignature), post(validReceipt, receiptSignature)]);
+  for (const response of receipts) await expectResponse(response, 200);
+  await db.begin(async tx => {
+    await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
+    const [outbox] = await tx`select o.state,m.external_message_id from whatsapp_outbox o
+      join messages m on m.business_id=o.business_id and m.id=o.message_id where o.message_id=${outboundId}`;
+    assert.deepEqual(outbox, { state: "accepted", external_message_id: providerId });
+    const events = await tx`select status from message_delivery_events where message_id=${outboundId}`;
+    assert.deepEqual(Array.from(events), [{ status: "delivered" }]);
+  });
   console.log("WhatsApp webhook HTTP smoke checks passed.");
 } finally {
   try {
     if (seeded) await db.begin(async tx => {
       await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
       await tx`delete from whatsapp_inbound_events where business_id=${businessId}`;
+      await tx`delete from message_delivery_events where business_id=${businessId}`;
+      await tx`delete from whatsapp_outbox where business_id=${businessId}`;
+      await tx`delete from messages where business_id=${businessId}`;
+      await tx`delete from conversations where business_id=${businessId}`;
+      await tx`delete from customer_identities where business_id=${businessId}`;
+      await tx`delete from customers where business_id=${businessId}`;
       await tx`delete from channel_connections where business_id=${businessId}`;
       await tx`delete from businesses where id=${businessId}`;
     });
