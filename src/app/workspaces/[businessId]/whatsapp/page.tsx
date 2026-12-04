@@ -56,7 +56,15 @@ async function readWhatsAppSetup(businessId: string) {
         invalidFormat: value !== undefined && !readable,
       };
     });
-    return { business, channels };
+    const credentialHistory = await tx.execute<{
+      id: string; action: string; target_id: string | null; membership_id: string | null; occurred_at: string;
+    }>(sql`
+      select id,action,target_id,membership_id,
+        to_char(created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') as occurred_at
+      from audit_events where business_id=${businessId}
+        and action in ('whatsapp.credential.rotate','whatsapp.credential.revoke')
+      order by created_at desc,id desc limit 15`);
+    return { business, channels, credentialHistory };
   }).catch((error: unknown) => {
     if (error instanceof TenantAccessDenied) notFound();
     const cause = error instanceof Error ? error.cause : undefined;
@@ -74,7 +82,8 @@ async function Setup({ params, searchParams }: Props) {
     <h1>WhatsApp setup</h1>
     <p role="alert">WhatsApp setup could not be loaded. Reload this page to try again.</p>
   </main>;
-  const { business, channels } = data;
+  const { business, channels, credentialHistory } = data;
+  const phoneSuffixes = new Map(channels.map(channel => [channel.id, channel.phone.slice(-4)]));
   if (!business) notFound();
 
   const routes = readWhatsAppRouteConfiguration(process.env.AGENTFLOW_WHATSAPP_ROUTES);
@@ -184,6 +193,20 @@ async function Setup({ params, searchParams }: Props) {
           </section>)}
         </section>
       )}
+      {credentialHistory.length > 0 && <section className="channel-card" aria-labelledby="credential-history">
+        <h2 id="credential-history">Recent credential changes</h2>
+        <ul className="whatsapp-received-list">
+          {credentialHistory.map(event => {
+            const suffix = event.target_id && phoneSuffixes.get(event.target_id);
+            return <li key={event.id}>
+              <strong>{event.action === "whatsapp.credential.rotate" ? "Token rotated" : "Token revoked"}</strong>
+              <time dateTime={event.occurred_at}>{event.occurred_at.replace("T", " ").replace("Z", " UTC")}</time>
+              {suffix && <p>Phone number ID ending in {suffix}</p>}
+              {event.membership_id && <details><summary>Operator membership ID</summary><code>{event.membership_id}</code></details>}
+            </li>;
+          })}
+        </ul>
+      </section>}
     </main>
   );
 }
