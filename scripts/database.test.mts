@@ -1188,6 +1188,10 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.deepEqual(matchedCosts?.attempts, [costs.attempts[0]]);
         assert.deepEqual(matchedCosts?.summary, costs.summary);
         assert.equal(matchedCosts?.nextCursor, null);
+        const providerMatch = await readUncertainWhatsAppAttempts(client, actor, a, false, undefined, "req_synthetic502");
+        assert.deepEqual(providerMatch?.attempts, [costs.attempts[0]]);
+        assert.deepEqual(providerMatch?.summary, costs.summary);
+        assert.deepEqual((await readUncertainWhatsAppAttempts(client, actor, a, false, undefined, "req_synthetic50"))?.attempts, []);
         assert.deepEqual((await readUncertainWhatsAppAttempts(client, actor, a, false, undefined, randomUUID()))?.attempts, []);
         assert.equal(await readUncertainWhatsAppAttempts(client, subject, a, false, undefined, reference), null);
         assert.equal(costs.summary.uncertain_attempts, 4);

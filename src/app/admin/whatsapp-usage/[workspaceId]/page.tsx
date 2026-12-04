@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
 import { getConnection } from "@/db/connection";
-import { parseWhatsAppCostCursor, readUncertainWhatsAppAttempts } from "@/db/whatsapp-cost-reconciliation";
+import { parseWhatsAppCostCursor, readUncertainWhatsAppAttempts, whatsappCostReference } from "@/db/whatsapp-cost-reconciliation";
 import { formatMicrodollars } from "@/lib/whatsapp/cost-format";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
 import { verifiedSession } from "@/lib/workspace";
@@ -13,8 +13,8 @@ type Props = PageProps<"/admin/whatsapp-usage/[workspaceId]">;
 async function UnresolvedCosts({ params, searchParams }: Props) {
   const [{ workspaceId }, session, { after, reference }] = await Promise.all([params, verifiedSession(), searchParams]);
   const cursor = parseWhatsAppCostCursor(after);
-  const lookup = z.uuid().optional().safeParse(reference);
-  if (!session || cursor === null || !lookup.success || (cursor && lookup.data) || !z.uuid().safeParse(workspaceId).success) notFound();
+  const lookup = whatsappCostReference.optional().safeParse(reference);
+  if (!session || cursor === null || !lookup.success || !z.uuid().safeParse(workspaceId).success) notFound();
   const routeConfigured = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).some(route => route.businessId === workspaceId);
   const report = await readUncertainWhatsAppAttempts(getConnection(), session.user.id, workspaceId, routeConfigured, cursor, lookup.data);
   if (report === null) notFound();
@@ -25,7 +25,13 @@ async function UnresolvedCosts({ params, searchParams }: Props) {
   </main>;
 
   const workspacePath = `/admin/whatsapp-usage/${workspaceId}`;
-  const exportQuery = lookup.data ? `?reference=${lookup.data}` : cursor ? `?after=${encodeURIComponent(cursor.join("_"))}` : "";
+  function reportQuery(after?: string) {
+    const query = new URLSearchParams();
+    if (lookup.data) query.set("reference", lookup.data);
+    if (after) query.set("after", after);
+    return query.size ? `?${query}` : "";
+  }
+  const exportQuery = reportQuery(cursor?.join("_"));
 
   return <main className="assistant-studio">
     <Link href="/admin/whatsapp-usage">WhatsApp AI usage</Link>
@@ -33,7 +39,7 @@ async function UnresolvedCosts({ params, searchParams }: Props) {
     <p>{report.name} · Oldest attempts first</p>
     {report.managed && <p><Link href={`/admin/managed-workspaces?workspace=${workspaceId}`}>Open managed workspace</Link></p>}
     <form action={workspacePath} method="get">
-      <label>Attempt reference <input name="reference" required maxLength={36} defaultValue={lookup.data} /></label>
+      <label>Attempt reference or provider request ID <input name="reference" required maxLength={127} defaultValue={lookup.data} /></label>
       <button type="submit">Find attempt</button>
       {lookup.data && <Link href={workspacePath}>Show all unresolved attempts</Link>}
     </form>
@@ -58,8 +64,8 @@ async function UnresolvedCosts({ params, searchParams }: Props) {
       </li>)}
     </ul>}
     {(cursor || report.nextCursor) && <nav aria-label="Unresolved attempt pages">
-      {cursor && <p><Link href={workspacePath}>First page</Link></p>}
-      {report.nextCursor && <p><Link href={`?after=${encodeURIComponent(report.nextCursor)}`}>Next page</Link></p>}
+      {cursor && <p><Link href={workspacePath + reportQuery()}>First page</Link></p>}
+      {report.nextCursor && <p><Link href={reportQuery(report.nextCursor)}>Next page</Link></p>}
     </nav>}
   </main>;
 }

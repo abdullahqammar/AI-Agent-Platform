@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getConnection } from "@/db/connection";
-import { parseWhatsAppCostCursor, readUncertainWhatsAppAttempts } from "@/db/whatsapp-cost-reconciliation";
+import { parseWhatsAppCostCursor, readUncertainWhatsAppAttempts, whatsappCostReference } from "@/db/whatsapp-cost-reconciliation";
 import { configuredRoutes } from "@/lib/whatsapp/delivery";
 import { verifiedSession } from "@/lib/workspace";
 
@@ -11,9 +11,9 @@ export async function GET(request: Request, context: RouteContext<"/admin/whatsa
   const query = new URL(request.url).searchParams;
   const cursor = parseWhatsAppCostCursor(query.get("after"));
   const references = query.getAll("reference");
-  const lookup = z.uuid().optional().safeParse(references.length > 1 ? references : references[0]);
+  const lookup = whatsappCostReference.optional().safeParse(references.length > 1 ? references : references[0]);
   const notFound = () => new Response(null, { status: 404, headers: cacheHeaders });
-  if (!session || cursor === null || !lookup.success || (cursor && lookup.data) || !z.uuid().safeParse(workspaceId).success) return notFound();
+  if (!session || cursor === null || !lookup.success || !z.uuid().safeParse(workspaceId).success) return notFound();
 
   const routeConfigured = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).some(route => route.businessId === workspaceId);
   const report = await readUncertainWhatsAppAttempts(getConnection(), session.user.id, workspaceId, routeConfigured, cursor, lookup.data);
