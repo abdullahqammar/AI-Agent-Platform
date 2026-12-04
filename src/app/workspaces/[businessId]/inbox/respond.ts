@@ -8,10 +8,12 @@ import { asAssistantManager } from "../assistant/store";
 
 export async function respond(business: string, agent: string, thread: string, assignment: string, requestId: string, form: FormData) {
   [agent, thread, assignment, requestId].forEach(id => z.uuid().parse(id));
-  const action = z.enum(["reply", "resolve"]).parse(form.get("action"));
+  const action = z.enum(["reply", "resolve", "cancel"]).parse(form.get("action"));
   const body = action === "reply" ? z.string().trim().min(1).max(3000).safeParse(form.get("body")) : undefined;
+  const message = action === "cancel" ? z.uuid().safeParse(form.get("message")) : undefined;
   const path = `/workspaces/${business}/assistant?agent=${agent}&thread=${thread}`;
   if (body && !body.success) redirect(path + "&staffNotice=empty");
+  if (message && !message.success) redirect(path + "&staffNotice=not-queued");
 
   const accepted = await asAssistantManager(business, async ({ tx, membershipId, staffName }) => {
     await tx.execute(sql`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`);
@@ -24,6 +26,19 @@ export async function respond(business: string, agent: string, thread: string, a
       and a.id=${assignment} and a.membership_id=${membershipId} and a.ended_at is null
       for update of c,a`);
     if (!held) return false;
+    if (action === "cancel") {
+      if (held.provider !== "whatsapp") return false;
+      const [cancelled] = await tx.execute(sql`update whatsapp_outbox o
+        set state='blocked',preference_id=null,preference_expires_at=null
+        from messages m where o.business_id=${business} and o.message_id=${message?.data ?? null}
+          and o.state='queued' and m.business_id=o.business_id and m.id=o.message_id
+          and m.conversation_id=${thread} and m.channel_id=${held.channel_id}
+          and m.direction='outbound' and m.staff_membership_id is not null returning o.message_id`);
+      if (!cancelled) return "not-queued";
+      await tx.execute(sql`insert into audit_events(business_id,membership_id,action,target_id)
+        values(${business},${membershipId},'assistant.handoff.cancel',${message?.data ?? null})`);
+      return "cancelled";
+    }
     if (held.provider === "whatsapp" && action === "resolve") {
       const [pending] = await tx.execute(sql`select 1 from whatsapp_outbox o join messages m
         on m.business_id=o.business_id and m.id=o.message_id
@@ -61,7 +76,7 @@ export async function respond(business: string, agent: string, thread: string, a
     const cause = error instanceof Error ? error.cause : undefined;
     const timeout = z.object({ code: z.enum(["55P03", "57014"]) });
     if (timeout.safeParse(error).success || timeout.safeParse(cause).success) return "busy" as const;
-    const serialization = z.object({ code: z.literal("40001") });
+    const serialization = z.object({ code: z.enum(["40001", "40P01"]) });
     if (serialization.safeParse(error).success || serialization.safeParse(cause).success) return false;
     throw error;
   });

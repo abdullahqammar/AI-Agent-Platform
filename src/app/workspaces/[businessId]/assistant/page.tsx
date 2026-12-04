@@ -262,6 +262,12 @@ async function Studio({ params, searchParams }: Props) {
               {String(m.body)}
             </p>
             {deliveryLabel && <p className="muted">WhatsApp · {deliveryLabel}</p>}
+            {staffAction && data.selected?.provider === "whatsapp" && !data.selected.closed_at &&
+              m.direction === "outbound" && m.staff_membership_id && m.whatsapp_state === "queued" ?
+              <form action={staffAction}>
+                <input type="hidden" name="message" value={String(m.id)} />
+                <button name="action" value="cancel">Cancel queued reply</button>
+              </form> : null}
             {usage && (
               <p className="version-model">
                 {modelCatalog[usage.model].label} · {usage.inputTokens} input tokens · {usage.outputTokens} output tokens
@@ -312,7 +318,8 @@ async function Studio({ params, searchParams }: Props) {
                 : "OpenAI could not return a reply. Check the server’s OpenAI API key and provider availability, or save a draft using local Ollama."}
             </p>
           )}
-          {query.staffNotice && <p role="alert">{query.staffNotice === "busy" ? "The staff action timed out. Check the conversation and try again." : query.staffNotice === "empty" ? "Enter a reply of up to 3,000 characters." : query.staffNotice === "suspended" ? "WhatsApp service is paused for this workspace." : query.staffNotice === "route" ? "WhatsApp routing is unavailable for this conversation. Contact your workspace owner." : query.staffNotice === "pending" ? "Wait for queued replies or reconcile uncertain delivery before closing this conversation." : query.staffNotice === "window" ? "A recent customer message is required to queue a WhatsApp reply." : "The assignment changed. Check the queue before replying."}</p>}
+          {query.staffNotice === "cancelled" && <p role="status">Queued WhatsApp reply cancelled.</p>}
+          {query.staffNotice && query.staffNotice !== "cancelled" && <p role="alert">{query.staffNotice === "busy" ? "The staff action timed out. Check the conversation and try again." : query.staffNotice === "empty" ? "Enter a reply of up to 3,000 characters." : query.staffNotice === "suspended" ? "WhatsApp service is paused for this workspace." : query.staffNotice === "route" ? "WhatsApp routing is unavailable for this conversation. Contact your workspace owner." : query.staffNotice === "not-queued" ? "This reply is no longer queued and cannot be cancelled here." : query.staffNotice === "pending" ? "Wait for queued replies or reconcile uncertain delivery before closing this conversation." : query.staffNotice === "window" ? "A recent customer message is required to queue a WhatsApp reply." : "The assignment changed. Check the queue before replying."}</p>}
           {query.automation === "busy" && <p role="alert">The conversation change timed out. Check the current assignment and try again.</p>}
           {query.automation === "pending" && <p role="alert">Wait for pending AI generation or delivery to finish before resuming automation.</p>}
           {query.automation === "suspended" && <p role="alert">WhatsApp service is paused. Automatic replies cannot resume until service is restored.</p>}
