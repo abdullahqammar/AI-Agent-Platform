@@ -14,15 +14,16 @@ Use `GET /api/health/live` for process liveness and `GET /api/health/ready` for 
 
 ## Local webhook HTTP smoke test
 
-Build the app and start a dedicated local server with synthetic webhook bindings:
+With the migrated local development database running, build the app and start a dedicated local server with synthetic webhook bindings:
 
 ```sh
 npm run build
 AGENTFLOW_WHATSAPP_VERIFY_TOKEN=synthetic-webhook-verify-token \
-AGENTFLOW_WHATSAPP_APP_SECRET=synthetic-webhook-signing-secret npm start
+AGENTFLOW_WHATSAPP_APP_SECRET=synthetic-webhook-signing-secret \
+AGENTFLOW_WHATSAPP_ROUTES='[{"businessId":"ad309f57-d8b2-4084-acc6-04212e6b6192","accountId":"123450987","phoneNumberId":"987650123"}]' npm start
 ```
 
-In another terminal, run `node scripts/smoke-whatsapp-webhook.mts`. The test sends requests only to localhost. It verifies the subscription challenge, signature handling, invalid JSON and oversized body rejection. It sends no WhatsApp messages and uses no customer records.
+In another terminal, run `node scripts/smoke-whatsapp-webhook.mts`. The test sends requests only to localhost. It verifies the subscription challenge, signature handling, invalid JSON, oversized body rejection, unknown routes and concurrent replay. It creates and removes a synthetic workspace and channel, verifies one stored inbound event, and checks that another tenant scope cannot read it. It sends no WhatsApp messages and uses no customer records.
 
 ## Database restore exercise
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
+import { createConnection } from "../src/db/connection.ts";
 
 const url = new URL("http://localhost:3000/api/webhooks/whatsapp");
 const verifyToken = "synthetic-webhook-verify-token";
@@ -39,4 +40,53 @@ await expectResponse(await post("{", sign("{")), 400);
 
 const oversizedBody = "x".repeat(1024 * 1024 + 1);
 await expectResponse(await post(oversizedBody, sign(oversizedBody)), 413);
-console.log("WhatsApp webhook HTTP smoke checks passed.");
+const businessId = "ad309f57-d8b2-4084-acc6-04212e6b6192";
+const accountId = "123450987";
+const phoneNumberId = "987650123";
+const messageId = "wamid.smoke-" + randomUUID();
+const payload = (id: string) => JSON.stringify({
+  object: "whatsapp_business_account",
+  entry: [{ id: accountId, changes: [{ field: "messages", value: {
+    metadata: { phone_number_id: id },
+    messages: [{ type: "text", id: messageId, from: "15550001234",
+      timestamp: String(Math.floor(Date.now() / 1000)), text: { body: "Synthetic test message" } }],
+  } }] }],
+});
+
+process.loadEnvFile(".env.local");
+const db = createConnection();
+let seeded = false;
+try {
+  await db.begin(async tx => {
+    await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
+    await tx`insert into businesses(id,name,timezone) values(${businessId},'Webhook smoke fixture','UTC')`;
+    await tx`insert into channel_connections(business_id,provider,external_account_id)
+      values(${businessId},'whatsapp',${phoneNumberId})`;
+  });
+  seeded = true;
+  const unknown = payload("999990123");
+  await expectResponse(await post(unknown, sign(unknown)), 503);
+  const delivery = payload(phoneNumberId);
+  const results = await Promise.all([post(delivery, sign(delivery)), post(delivery, sign(delivery))]);
+  for (const response of results) await expectResponse(response, 200);
+
+  await db.begin(async tx => {
+    const rows = () => tx`select body from whatsapp_inbound_events where provider_message_id=${messageId}`;
+    await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
+    assert.deepEqual(Array.from(await rows()), [{ body: "Synthetic test message" }]);
+    await tx`select set_config('agentflow.business_id', ${randomUUID()}, true)`;
+    assert.equal((await rows()).length, 0);
+  });
+  console.log("WhatsApp webhook HTTP smoke checks passed.");
+} finally {
+  try {
+    if (seeded) await db.begin(async tx => {
+      await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
+      await tx`delete from whatsapp_inbound_events where business_id=${businessId}`;
+      await tx`delete from channel_connections where business_id=${businessId}`;
+      await tx`delete from businesses where id=${businessId}`;
+    });
+  } finally {
+    await db.end();
+  }
+}
