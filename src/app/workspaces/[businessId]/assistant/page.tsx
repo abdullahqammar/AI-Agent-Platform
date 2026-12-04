@@ -164,6 +164,8 @@ async function Studio({ params, searchParams }: Props) {
   const automationAllowed = data.selected?.provider === "whatsapp" && agent &&
     typeof data.selected.external_account_id === "string" &&
     whatsappConversationAutomationEnabled(businessId, agent, data.selected.external_account_id);
+  const currentAssistantVersion = current?.active === true && current.published_version != null &&
+    current.published_version === data.selected?.agent_version;
   const retention = preferenceRetentionDays();
   const languages = preferredLanguages();
   const savedPreference = data.preference;
@@ -310,6 +312,7 @@ async function Studio({ params, searchParams }: Props) {
           {query.automation === "pending" && <p role="alert">Wait for pending AI generation or delivery to finish before resuming automation.</p>}
           {query.automation === "suspended" && <p role="alert">WhatsApp service is paused. Automatic replies cannot resume until service is restored.</p>}
           {query.automation === "disabled" && <p role="alert">Automatic replies are disabled for this channel.</p>}
+          {query.automation === "assistant-version" && <p role="alert">Automatic replies require this conversation’s assistant version to be active and published.</p>}
           {query.automation === "changed" && <p role="alert">The conversation changed. Check the current assignment.</p>}
           {data.selected?.provider === "whatsapp" && !data.selected.closed_at && data.selected.whatsapp_suspended === true &&
             <p role="status">WhatsApp service is paused. Staff can manage this conversation, and replies can resume after service is restored.</p>}
@@ -327,9 +330,10 @@ async function Studio({ params, searchParams }: Props) {
               </form>
               {data.selected.whatsapp_suspended !== true && <>
                 {!automationAllowed && <p role="status">Automatic replies are disabled for this channel. Staff replies are still available when the reply window is open.</p>}
+                {automationAllowed && !currentAssistantVersion && <p role="status">Automatic replies require this conversation’s assistant version to be active and published.</p>}
                 {data.assignment?.generation_running && <p role="status">Wait for the previous AI attempt to finish before resuming automatic replies.</p>}
                 <form action={automationAction}>
-                  <button name="mode" value="resume" disabled={!automationAllowed || data.assignment?.pending_delivery || data.assignment?.generation_running}>Resume automatic replies</button>
+                  <button name="mode" value="resume" disabled={!automationAllowed || !currentAssistantVersion || data.assignment?.pending_delivery || data.assignment?.generation_running}>Resume automatic replies</button>
                 </form>
               </>}
             </> : <Link href={`/workspaces/${businessId}/inbox`}>Manage assignment</Link>

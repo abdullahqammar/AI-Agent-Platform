@@ -25,13 +25,15 @@ export async function changeWhatsAppMode(business: string, agent: string, thread
     if (!current) return "changed";
     if (mode === "resume") {
       if (!whatsappConversationAutomationEnabled(business, agent, current.external_account_id)) return "disabled";
-      const [eligible] = await tx.execute(sql`select 1 from conversation_assignments a
+      const [eligible] = await tx.execute<{ current_version: boolean | null }>(sql`
+        select (employee.active and employee.published_version=c.agent_version) as current_version
+        from conversation_assignments a
         join conversations c on c.business_id=a.business_id and c.id=a.conversation_id
         join agents employee on employee.business_id=c.business_id and employee.id=c.agent_id
         where a.business_id=${business} and a.conversation_id=${thread}
-          and a.membership_id=${membershipId} and a.ended_at is null
-          and employee.active and employee.published_version=c.agent_version`);
+          and a.membership_id=${membershipId} and a.ended_at is null`);
       if (!eligible) return "changed";
+      if (!eligible.current_version) return "assistant-version";
       const [pending] = await tx.execute(sql`select 1 from whatsapp_outbox o join messages m
         on m.business_id=o.business_id and m.id=o.message_id
         where o.business_id=${business} and m.conversation_id=${thread}
