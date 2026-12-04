@@ -10,7 +10,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { createConnection } from "../src/db/connection.ts";
 import * as schema from "../src/db/schema.ts";
@@ -1198,6 +1198,35 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal(parseWhatsAppCostCursor("invalid"), null);
         assert.equal(await readUncertainWhatsAppAttempts(client, actor, b, false), null);
         assert.equal((await readUncertainWhatsAppAttempts(client, actor, b, true))?.attempts.length, 0);
+        const historyFixtures = await withTenant(request, permission, async ({ tx }) => {
+          const fixtures = [
+            { offset: -29, estimated: 6, reserved: 18, input: 20, output: 5 },
+            { offset: -29, estimated: null, reserved: 18, input: null, output: null },
+            { offset: -30, estimated: 9, reserved: 18, input: 25, output: 7 },
+            { offset: 1, estimated: 12, reserved: 18, input: 30, output: 9 },
+          ];
+          return Promise.all(fixtures.map(async fixture => {
+            const id = randomUUID();
+            await tx.insert(schema.messages).values({
+              id, businessId: a, channelId: bound.id, conversationId: bound.thread, direction: "inbound", body: "History fixture",
+            });
+            const [row] = await tx.execute<{ day: string }>(sql`
+              insert into whatsapp_ai_attempts(business_id,source_message_id,agent_id,model,state,lease_until,
+                created_at,estimated_cost_micros,reserved_cost_micros,input_tokens,output_tokens)
+              values(${a},${id},${ownAgent},'gpt-4.1-mini',${fixture.estimated === null ? "uncertain" : "finished"},now(),
+                (date_trunc('day', now() at time zone 'UTC') + ${fixture.offset}::int * interval '1 day') at time zone 'UTC',
+                ${fixture.estimated},${fixture.reserved},${fixture.input},${fixture.output})
+              returning to_char(created_at at time zone 'UTC','YYYY-MM-DD') as day`);
+            return row.day;
+          }));
+        });
+        const history = (await readUncertainWhatsAppAttempts(client, actor, a, false))?.dailyUsage;
+        assert.deepEqual(history?.find(day => day.day === historyFixtures[0]), {
+          day: historyFixtures[0], attempts: 2, estimated_micros: "6", held_micros: "18",
+          input_tokens: "20", output_tokens: "5", unpriced_attempts: 0,
+        });
+        assert.equal(history?.some(day => historyFixtures.slice(2).includes(day.day)), false);
+        assert.equal((await readUncertainWhatsAppAttempts(client, actor, b, true))?.dailyUsage.length, 0);
         const [baseline] = (await readWhatsAppOperations(client, actor, [a]))!;
         const uncertainCreatedAt = new Date("2020-01-01T00:00:00Z");
         const uncertainMessage = randomUUID();
