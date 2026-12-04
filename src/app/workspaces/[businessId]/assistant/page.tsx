@@ -35,6 +35,8 @@ const whatsappDeliveryLabels = new Map([
   ["failed", "Delivery failed"],
 ]);
 
+const uncertainReplyNotice = "Wait for WhatsApp to confirm the previous delivery before queueing another reply.";
+
 const messagePageSize = 50;
 const threadPageSize = 40;
 const historyCursor = z.tuple([z.iso.datetime({ precision: 6 }).refine(value => !value.startsWith("0000")), z.uuid()]);
@@ -80,7 +82,7 @@ async function readStudio(businessId: string, selection: {
             order by m.occurred_at desc,m.id desc limit ${messagePageSize + 1}`,
         )
       : [];
-    const [assignment] = selected?.needs_human ? await tx.execute<{ id: string; reply_window_open: boolean; pending_delivery: boolean; generation_running: boolean }>(sql`
+    const [assignment] = selected?.needs_human ? await tx.execute<{ id: string; reply_window_open: boolean; pending_delivery: boolean; uncertain_delivery: boolean; generation_running: boolean }>(sql`
       select a.id, ${selected.provider === "whatsapp" ? sql`exists (
         select 1 from messages m where m.business_id=a.business_id and m.conversation_id=a.conversation_id
           and m.direction='inbound' and m.occurred_at between now()-interval '24 hours' and now()
@@ -89,6 +91,10 @@ async function readStudio(businessId: string, selection: {
         select 1 from messages m join whatsapp_outbox o on o.business_id=m.business_id and o.message_id=m.id
         where m.business_id=a.business_id and m.conversation_id=a.conversation_id and o.state in ('queued','uncertain')
       )` : sql`false`} as pending_delivery,
+      ${selected.provider === "whatsapp" ? sql`exists (
+        select 1 from messages m join whatsapp_outbox o on o.business_id=m.business_id and o.message_id=m.id
+        where m.business_id=a.business_id and m.conversation_id=a.conversation_id and o.state='uncertain'
+      )` : sql`false`} as uncertain_delivery,
       ${selected.provider === "whatsapp" ? sql`exists (
         select 1 from messages m join whatsapp_ai_attempts attempt
           on attempt.business_id=m.business_id and attempt.source_message_id=m.id
@@ -319,7 +325,7 @@ async function Studio({ params, searchParams }: Props) {
             </p>
           )}
           {query.staffNotice === "cancelled" && <p role="status">Queued WhatsApp reply cancelled.</p>}
-          {query.staffNotice && query.staffNotice !== "cancelled" && <p role="alert">{query.staffNotice === "busy" ? "The staff action timed out. Check the conversation and try again." : query.staffNotice === "empty" ? "Enter a reply of up to 3,000 characters." : query.staffNotice === "suspended" ? "WhatsApp service is paused for this workspace." : query.staffNotice === "route" ? "WhatsApp routing is unavailable for this conversation. Contact your workspace owner." : query.staffNotice === "not-queued" ? "This reply is no longer queued and cannot be cancelled here." : query.staffNotice === "pending" ? "Wait for queued replies or reconcile uncertain delivery before closing this conversation." : query.staffNotice === "window" ? "A recent customer message is required to queue a WhatsApp reply." : "The assignment changed. Check the queue before replying."}</p>}
+          {query.staffNotice && query.staffNotice !== "cancelled" && <p role="alert">{query.staffNotice === "busy" ? "The staff action timed out. Check the conversation and try again." : query.staffNotice === "empty" ? "Enter a reply of up to 3,000 characters." : query.staffNotice === "suspended" ? "WhatsApp service is paused for this workspace." : query.staffNotice === "route" ? "WhatsApp routing is unavailable for this conversation. Contact your workspace owner." : query.staffNotice === "not-queued" ? "This reply is no longer queued and cannot be cancelled here." : query.staffNotice === "uncertain" ? uncertainReplyNotice : query.staffNotice === "pending" ? "Wait for queued replies or reconcile uncertain delivery before closing this conversation." : query.staffNotice === "window" ? "A recent customer message is required to queue a WhatsApp reply." : "The assignment changed. Check the queue before replying."}</p>}
           {query.automation === "busy" && <p role="alert">The conversation change timed out. Check the current assignment and try again.</p>}
           {query.automation === "pending" && <p role="alert">Wait for pending AI generation or delivery to finish before resuming automation.</p>}
           {query.automation === "suspended" && <p role="alert">WhatsApp service is paused. Automatic replies cannot resume until service is restored.</p>}
@@ -334,6 +340,7 @@ async function Studio({ params, searchParams }: Props) {
             ) : staffAction ? <>
               {data.selected.whatsapp_suspended !== true && (!conversationRoute
                 ? <p role="status">WhatsApp routing is unavailable for this conversation. Contact your workspace owner.</p>
+                : data.assignment?.uncertain_delivery ? <p role="status">{uncertainReplyNotice}</p>
                 : data.assignment?.reply_window_open ? <form action={staffAction}>
                 <label>WhatsApp reply<textarea name="body" required maxLength={3000} /></label>
                 <button name="action" value="reply">Queue WhatsApp reply</button>

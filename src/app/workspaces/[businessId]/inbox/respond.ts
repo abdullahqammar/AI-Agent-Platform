@@ -53,6 +53,11 @@ export async function respond(business: string, agent: string, thread: string, a
         where business_id=${business} and conversation_id=${thread} and direction='inbound'
           and occurred_at between now()-interval '24 hours' and now() limit 1`);
       if (!eligible) return "window" as const;
+      const [uncertain] = await tx.execute(sql`select 1 from whatsapp_outbox o join messages m
+        on m.business_id=o.business_id and m.id=o.message_id
+        where o.business_id=${business} and m.conversation_id=${thread}
+          and o.state='uncertain' limit 1`);
+      if (uncertain) return "uncertain" as const;
     }
     if (action === "reply") {
       const [saved] = await tx.execute(sql`insert into messages
