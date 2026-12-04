@@ -78,11 +78,15 @@ async function readStudio(businessId: string, selection: {
             order by m.occurred_at desc,m.id desc limit ${messagePageSize + 1}`,
         )
       : [];
-    const [assignment] = selected?.needs_human ? await tx.execute<{ id: string; reply_window_open: boolean }>(sql`
+    const [assignment] = selected?.needs_human ? await tx.execute<{ id: string; reply_window_open: boolean; pending_delivery: boolean }>(sql`
       select a.id, ${selected.provider === "whatsapp" ? sql`exists (
         select 1 from messages m where m.business_id=a.business_id and m.conversation_id=a.conversation_id
           and m.direction='inbound' and m.occurred_at between now()-interval '24 hours' and now()
-      )` : sql`true`} as reply_window_open
+      )` : sql`true`} as reply_window_open,
+      ${selected.provider === "whatsapp" ? sql`exists (
+        select 1 from messages m join whatsapp_outbox o on o.business_id=m.business_id and o.message_id=m.id
+        where m.business_id=a.business_id and m.conversation_id=a.conversation_id and o.state in ('queued','uncertain')
+      )` : sql`false`} as pending_delivery
       from conversation_assignments a where a.business_id=${businessId} and a.conversation_id=${thread}
         and a.membership_id=${membershipId} and a.ended_at is null`) : [];
     const [preference] = selected?.provider === "whatsapp" ? await tx.execute<{ id: string; language: string; expired: boolean; expires_at: string }>(sql`
@@ -308,10 +312,11 @@ async function Studio({ params, searchParams }: Props) {
                 <label>WhatsApp reply<textarea name="body" required maxLength={3000} /></label>
                 <button name="action" value="reply">Queue WhatsApp reply</button>
               </form> : <p role="status">The WhatsApp reply window is closed. Wait for a new message from the customer to reply here.</p>)}
+              {data.assignment?.pending_delivery && <p role="status">Wait for queued replies or reconcile unconfirmed delivery before closing or resuming automatic replies.</p>}
               <form action={staffAction}>
-                <button name="action" value="resolve">Resolve and close conversation</button>
+                <button name="action" value="resolve" disabled={data.assignment?.pending_delivery}>Resolve and close conversation</button>
               </form>
-              {data.selected.whatsapp_suspended !== true && <form action={automationAction}><button name="mode" value="resume">Resume automatic replies</button></form>}
+              {data.selected.whatsapp_suspended !== true && <form action={automationAction}><button name="mode" value="resume" disabled={data.assignment?.pending_delivery}>Resume automatic replies</button></form>}
             </> : <Link href={`/workspaces/${businessId}/inbox`}>Manage assignment</Link>
           ) : data.selected?.needs_human ? (
             <>
