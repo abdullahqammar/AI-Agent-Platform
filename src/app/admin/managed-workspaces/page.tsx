@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
 import { getConnection } from "@/db/connection";
-import { configuredRoutes } from "@/lib/whatsapp/delivery";
+import { readWhatsAppRouteConfiguration } from "@/lib/whatsapp/delivery";
 import { featureReleaseAndPreference } from "@/lib/feature-availability";
 import { createWorkspaceEntitlementReader, type WorkspaceEntitlement } from "@/lib/workspace-entitlements";
 import { verifiedSession } from "@/lib/workspace";
@@ -36,8 +36,8 @@ function WorkspaceEntitlements({ businessId, entitlement }: { businessId: string
 }
 
 async function readRegister(userId: string, page: number, workspaceId: string | undefined, invalidLookup: boolean) {
-  const routes = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES);
-  const routeByPhone = new Map(routes.map(route => [route.phoneNumberId, route]));
+  const routes = readWhatsAppRouteConfiguration(process.env.AGENTFLOW_WHATSAPP_ROUTES);
+  const routeByPhone = new Map((routes ?? []).map(route => [route.phoneNumberId, route]));
   let authorized = false;
   return getConnection().begin("isolation level repeatable read read only", async tx => {
     await tx`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`;
@@ -107,7 +107,7 @@ async function readRegister(userId: string, page: number, workspaceId: string | 
         credentialCount: matched.filter(channel => channel.credential_ref_set && !channel.credential_revoked).length,
         revokedCredentialCount: matched.filter(channel => channel.credential_revoked).length });
     }
-    return { workspaces: rows, hasNext: provisioned.length > pageSize };
+    return { workspaces: rows, hasNext: provisioned.length > pageSize, routingInvalid: routes === null };
   }).catch((error: unknown) => {
     if (authorized && error instanceof Error && "code" in error &&
         (error.code === "55P03" || error.code === "57014")) return undefined;
@@ -129,11 +129,12 @@ async function ManagedWorkspaces({ searchParams }: Props) {
     <h1>Managed workspaces</h1>
     <p role="alert">The workspace register timed out. Reload this page to try again.</p>
   </main>;
-  const { workspaces, hasNext } = register;
+  const { workspaces, hasNext, routingInvalid } = register;
   const readEntitlement = createWorkspaceEntitlementReader();
   return <main className="assistant-studio managed-console">
     <Link href="/admin">Platform administration</Link>
     <h1>Managed workspaces</h1>
+    {routingInvalid && <p role="alert">WhatsApp deployment routing settings are invalid. Correct the route list before registering channels.</p>}
     <p>Ask the customer to sign in, open Your workspaces, and generate a managed setup code.</p>
     {result === "created" && <p role="status">Workspace created. The customer can open it from Your workspaces.</p>}
     {result === "provisioning-busy" && <p role="alert">Workspace creation timed out. Retry with the same setup code if it is still valid.</p>}
@@ -185,12 +186,12 @@ async function ManagedWorkspaces({ searchParams }: Props) {
               {workspace.routeCount} configured routes with published assistants · {workspace.credentialCount} credential references present
               {workspace.revokedCredentialCount > 0 && ` · ${workspace.revokedCredentialCount} revoked`}
             </p>}
-            {workspace.hasDraft && !workspace.draftRegistered && <p>{workspace.registrationTarget
+            {!routingInvalid && workspace.hasDraft && !workspace.draftRegistered && <p>{workspace.registrationTarget
               ? "WhatsApp route matched · channel registration pending"
               : workspace.assistantRequired
                 ? "WhatsApp route matched · publish and enable the assigned assistant"
                 : "WhatsApp setup draft saved · matching route needed"}</p>}
-            {!workspace.hasDraft && workspace.routeCount === 0 && <p>WhatsApp setup pending</p>}
+            {!routingInvalid && !workspace.hasDraft && workspace.routeCount === 0 && <p>WhatsApp setup pending</p>}
             {workspace.available && <p>
               Assistants · {workspace.assistantCount} total · {workspace.publishedCount} enabled and published
               {" · "}{workspace.assistantCount - workspace.publishedCount - workspace.disabledCount} enabled drafts
