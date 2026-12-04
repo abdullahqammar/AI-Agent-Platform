@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { z } from "zod";
 import { getConnection } from "@/db/connection";
 import { readWhatsAppOperations } from "@/db/whatsapp-operations";
 import { readWhatsAppRouteConfiguration } from "@/lib/whatsapp/delivery";
@@ -10,22 +11,29 @@ const utc = new Intl.DateTimeFormat("en", {
   dateStyle: "medium", timeStyle: "medium", timeZone: "UTC",
 });
 
-async function Operations() {
+type Props = PageProps<"/admin/whatsapp-operations">;
+
+async function Operations({ searchParams }: Props) {
   const session = await verifiedSession();
   if (!session) notFound();
 
   const routes = readWhatsAppRouteConfiguration(process.env.AGENTFLOW_WHATSAPP_ROUTES);
-  const rows = await readWhatsAppOperations(getConnection(), session.user.id, (routes ?? []).map(route => route.businessId));
+  const workspace = z.uuid().optional().safeParse((await searchParams).workspace);
+  if (!workspace.success) notFound();
+  const workspaceIds = (routes ?? []).map(route => route.businessId)
+    .filter(id => !workspace.data || id === workspace.data);
+  const rows = await readWhatsAppOperations(getConnection(), session.user.id, workspaceIds);
   if (rows === null) notFound();
 
   return <main className="assistant-studio">
     <Link href="/admin">Platform administration</Link>
     <h1>WhatsApp operations</h1>
+    {workspace.data && <Link href="/admin/whatsapp-operations">Show all WhatsApp workspaces</Link>}
     <p>Queue and lease status and delivery failures across workspaces with configured WhatsApp routes.</p>
     <p>Worker heartbeat and live provider health are unavailable here.</p>
     {rows === undefined && <p role="alert">Loading queue status timed out. Refresh to try again.</p>}
     {rows && routes === null && <p role="alert">WhatsApp route configuration is invalid. Check the deployed route list.</p>}
-    {routes !== null && rows?.length === 0 && <p>No workspaces have configured WhatsApp routes.</p>}
+    {routes !== null && rows?.length === 0 && <p>{workspace.data ? "No configured WhatsApp routes were found for this workspace." : "No workspaces have configured WhatsApp routes."}</p>}
     {rows?.map(row => <section key={row.workspace_id}>
       <h2>{row.name}</h2>
       <p>{row.whatsapp_suspended ? "WhatsApp processing paused" : "WhatsApp processing allowed"}</p>
@@ -50,8 +58,8 @@ async function Operations() {
   </main>;
 }
 
-export default function Page() {
+export default function Page(props: Props) {
   return <Suspense fallback={<p className="loading">Loading WhatsApp operations…</p>}>
-    <Operations />
+    <Operations {...props} />
   </Suspense>;
 }

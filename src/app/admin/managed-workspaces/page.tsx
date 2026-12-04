@@ -196,6 +196,9 @@ async function ManagedWorkspaces({ searchParams }: Props) {
               {" · "}{workspace.assistantCount - workspace.publishedCount - workspace.disabledCount} enabled drafts
               {" · "}{workspace.disabledCount} disabled
             </p>}
+            {workspace.available && workspace.routeCount > 0 && <p>
+              <Link href={`/admin/whatsapp-operations?workspace=${workspace.businessId}`}>View WhatsApp queue</Link>
+            </p>}
             {workspace.available && <p><Link href={`/admin/whatsapp-usage/${workspace.businessId}`}>Review unresolved AI costs</Link></p>}
             {workspace.available && <WorkspaceEntitlements businessId={workspace.businessId} entitlement={readEntitlement(workspace.businessId)} />}
             {workspace.available && (
