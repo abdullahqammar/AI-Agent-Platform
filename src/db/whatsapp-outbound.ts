@@ -39,10 +39,6 @@ async function readCandidate(tx: TransactionSql, route: WhatsAppRoute, messageId
       where o.business_id=${route.businessId} and o.message_id=${messageId} and o.state=${state}
         and ch.provider='whatsapp' and ch.external_account_id=${route.phoneNumberId}
         and c.agent_id=${route.agentId ?? null} and m.direction='outbound'
-        and (m.staff_membership_id is null or not exists (select 1 from whatsapp_outbox other
-          join messages prior on prior.business_id=other.business_id and prior.id=other.message_id
-          where other.business_id=c.business_id and prior.conversation_id=c.id
-            and other.source_message_id is not null and other.state='uncertain'))
       for update of o,c`;
   return row;
 }
@@ -71,6 +67,12 @@ export async function dispatchWhatsAppReply(
     if (!service || service.suspended) return;
     const row = await readCandidate(tx, route, messageId, "queued");
     if (!row) return;
+    // Read again after acquiring the conversation lock so concurrent claims are visible.
+    const [pending] = await tx`select 1 from whatsapp_outbox other
+      join messages prior on prior.business_id=other.business_id and prior.id=other.message_id
+      where other.business_id=${route.businessId} and prior.conversation_id=${row.thread}
+        and other.state='uncertain' limit 1`;
+    if (pending) return;
     const ready = row.eligible && row.credential_ref && row.body;
     // Claim before I/O. A crash after the claim leaves an uncertain job, which is never auto-replayed.
     if (ready) await tx`update whatsapp_outbox set state='uncertain' where message_id=${messageId}`;

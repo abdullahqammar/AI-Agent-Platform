@@ -409,25 +409,18 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
       } finally {
         if (preference !== undefined) process.env.AGENTFLOW_WORKSPACE_FEATURE_PREFERENCES = preference;
       }
-      assert.equal(await dispatchWhatsAppReply(client, route, ids[1], options), "uncertain");
-      assert.equal(await dispatchWhatsAppReply(client, route, ids[1], options), undefined);
-      assert.equal(await dispatchWhatsAppReply(client, route, ids[2], { ...options, resolveCredential: async () => undefined }), "blocked");
-      const [staffReply] = await withTenant(request, permission, ({ tx }) =>
-        tx.select().from(schema.messages).where(eq(schema.messages.id, ids[3])));
-      assert.equal(await dispatchWhatsAppReply(client, route, ids[3], {
+      assert.equal(await dispatchWhatsAppReply(client, route, ids[1], {
         ...options,
-        resolveCredential: async () => {
-          await withTenant(request, permission, ({ tx }) => tx.update(schema.conversationAssignments)
-            .set({ endedAt: new Date() }).where(eq(schema.conversationAssignments.conversationId, staffReply.conversationId)));
-          return "synthetic-token";
+        send: async (url, init) => {
+          assert.equal(await dispatchWhatsAppReply(client, route, ids[2], options), undefined);
+          return options.send(url, init);
         },
-      }), "blocked");
-      await withTenant(request, permission, ({ tx }) => tx.update(schema.conversationAssignments)
-        .set({ endedAt: null }).where(eq(schema.conversationAssignments.conversationId, staffReply.conversationId)));
-      assert.equal(calls, 2);
+      }), "uncertain");
+      assert.equal(await dispatchWhatsAppReply(client, route, ids[1], options), undefined);
+      assert.equal(await dispatchWhatsAppReply(client, route, ids[2], options), undefined);
       await withTenant(request, permission, async ({ tx }) => {
-        const rows = await tx.select().from(schema.whatsappOutbox);
-        assert.deepEqual(ids.map(id => rows.find(row => row.messageId === id)?.state), ["accepted", "uncertain", "blocked", "blocked"]);
+        const [waiting] = await tx.select().from(schema.whatsappOutbox).where(eq(schema.whatsappOutbox.messageId, ids[2]));
+        assert.equal(waiting.state, "queued");
       });
       const receipt = { accountId: route.accountId, phoneNumberId: phone, providerMessageId: "wamid.reconciled",
         messageId: ids[1], recipient: "1234567890", state: "delivered" as const, occurredAt: new Date() };
@@ -445,6 +438,24 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal(message.externalMessageId, receipt.providerMessageId);
         const history = await tx.select().from(schema.messageDeliveryEvents).where(eq(schema.messageDeliveryEvents.messageId, ids[1]));
         assert.deepEqual(history.map(event => event.status), ["delivered"]);
+      });
+      assert.equal(await dispatchWhatsAppReply(client, route, ids[2], { ...options, resolveCredential: async () => undefined }), "blocked");
+      const [staffReply] = await withTenant(request, permission, ({ tx }) =>
+        tx.select().from(schema.messages).where(eq(schema.messages.id, ids[3])));
+      assert.equal(await dispatchWhatsAppReply(client, route, ids[3], {
+        ...options,
+        resolveCredential: async () => {
+          await withTenant(request, permission, ({ tx }) => tx.update(schema.conversationAssignments)
+            .set({ endedAt: new Date() }).where(eq(schema.conversationAssignments.conversationId, staffReply.conversationId)));
+          return "synthetic-token";
+        },
+      }), "blocked");
+      await withTenant(request, permission, ({ tx }) => tx.update(schema.conversationAssignments)
+        .set({ endedAt: null }).where(eq(schema.conversationAssignments.conversationId, staffReply.conversationId)));
+      assert.equal(calls, 2);
+      await withTenant(request, permission, async ({ tx }) => {
+        const rows = await tx.select().from(schema.whatsappOutbox);
+        assert.deepEqual(ids.map(id => rows.find(row => row.messageId === id)?.state), ["accepted", "accepted", "blocked", "blocked"]);
       });
       await storeWhatsAppReceipts(client, [
         { ...receipt, messageId: ids[0], providerMessageId: "wamid.synthetic-outbound", state: "failed" },
@@ -1419,6 +1430,9 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal(other.oldest_expired_lease_ms, null);
         assert.equal(own.recent_failed_deliveries, 1);
         assert.equal(other.recent_failed_deliveries, 0);
+        // Clear the reporting fixture before testing suspension of a newly claimed reply.
+        await withTenant(request, permission, ({ tx }) => tx.update(schema.whatsappOutbox)
+          .set({ state: "accepted" }).where(eq(schema.whatsappOutbox.messageId, uncertainMessage)));
         let calls = 0;
         const resolving = Promise.withResolvers<void>();
         const token = Promise.withResolvers<string>();

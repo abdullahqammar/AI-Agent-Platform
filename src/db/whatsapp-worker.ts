@@ -51,9 +51,9 @@ async function candidates(client: Client, route: WhatsAppRoute, dispatch: boolea
       join channel_connections ch on ch.business_id=m.business_id and ch.id=m.channel_id
       where o.business_id=${route.businessId} and ch.provider='whatsapp' and ch.external_account_id=${route.phoneNumberId}
         and c.agent_id=${route.agentId ?? null} and o.state='queued'
-        and (m.staff_membership_id is null or not exists (select 1 from whatsapp_outbox other
+        and not exists (select 1 from whatsapp_outbox other
           join messages prior on prior.business_id=other.business_id and prior.id=other.message_id
-          where prior.conversation_id=c.id and other.source_message_id is not null and other.state='uncertain'))
+          where other.business_id=c.business_id and prior.conversation_id=c.id and other.state='uncertain')
       order by o.created_at,m.id limit 10` : [];
     const inbound = generate ? await tx<{ id: string; conversation_id: string }[]>`
       select latest.id,c.id as conversation_id from conversations c
