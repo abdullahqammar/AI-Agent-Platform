@@ -48,8 +48,8 @@ async function UnresolvedCosts({ params, searchParams }: Props) {
       <dt>Recorded reservations</dt><dd>{formatMicrodollars(report.summary.reserved_micros)}</dd>
       <dt>Attempts without a reservation</dt><dd>{report.summary.unpriced_attempts}</dd>
     </dl>
-    {report.attempts.length > 0 && <p>
-      <a href={`${workspacePath}/export${exportQuery}`} download>Download displayed attempts and workspace totals (JSON)</a>
+    {(report.attempts.length > 0 || report.dailyUsage.length > 0) && <p>
+      <a href={`${workspacePath}/export${exportQuery}`} download>Download attempts, totals and daily usage (JSON)</a>
     </p>}
     {report.attempts.length === 0 ? <p>{lookup.data ? "No unresolved attempt matches this reference." : "No unresolved attempts."}</p> : <ul className="whatsapp-received-list">
       {report.attempts.map(attempt => <li key={attempt.reference}>
@@ -67,6 +67,18 @@ async function UnresolvedCosts({ params, searchParams }: Props) {
       {cursor && <p><Link href={workspacePath + reportQuery()}>First page</Link></p>}
       {report.nextCursor && <p><Link href={reportQuery(report.nextCursor)}>Next page</Link></p>}
     </nav>}
+    <section aria-labelledby="daily-workspace-usage">
+      <h2 id="daily-workspace-usage">Daily usage</h2>
+      <p>Last 30 UTC dates, including today. Amounts reflect recorded estimates and held reservations.</p>
+      {report.dailyUsage.length === 0 ? <p>No usage recorded in this period.</p> : <ul>
+        {report.dailyUsage.map(day => <li key={day.day}>
+          <time dateTime={day.day}>{day.day} UTC</time>
+          <p>{day.attempts} attempts · {day.input_tokens} input tokens · {day.output_tokens} output tokens</p>
+          <p>{formatMicrodollars(day.estimated_micros)} estimated · {formatMicrodollars(day.held_micros)} reserved</p>
+          {day.unpriced_attempts > 0 && <p>{day.unpriced_attempts} attempts without a recorded reservation</p>}
+        </li>)}
+      </ul>}
+    </section>
   </main>;
 }
 

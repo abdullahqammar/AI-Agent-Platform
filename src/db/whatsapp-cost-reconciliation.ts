@@ -49,6 +49,21 @@ export function readUncertainWhatsAppAttempts(
     if (!workspace || (!workspace.managed && !routeConfigured)) return null;
     authorized = true;
     const summary = await readUncertainWhatsAppCosts(tx, workspaceId);
+    const dailyUsage = await tx<{
+      day: string; attempts: number; input_tokens: string; output_tokens: string;
+      estimated_micros: string; held_micros: string; unpriced_attempts: number;
+    }[]>`
+      select to_char(created_at at time zone 'UTC', 'YYYY-MM-DD') as day,
+        count(*)::int as attempts, coalesce(sum(input_tokens),0)::text as input_tokens,
+        coalesce(sum(output_tokens),0)::text as output_tokens,
+        coalesce(sum(estimated_cost_micros),0)::text as estimated_micros,
+        coalesce(sum(reserved_cost_micros) filter (where estimated_cost_micros is null),0)::text as held_micros,
+        count(*) filter (where reserved_cost_micros is null)::int as unpriced_attempts
+      from whatsapp_ai_attempts
+      where business_id=${workspaceId}
+        and created_at >= (date_trunc('day', now() at time zone 'UTC') - interval '29 days') at time zone 'UTC'
+        and created_at < (date_trunc('day', now() at time zone 'UTC') + interval '1 day') at time zone 'UTC'
+      group by 1 order by 1 desc`;
     const attempts = await tx<{
       reference: string; model: string; price_version: string | null; reserved_micros: string | null; occurred_at: string; provider_request_id: string | null;
     }[]>`
@@ -64,7 +79,7 @@ export function readUncertainWhatsAppAttempts(
       order by created_at,source_message_id limit 51`;
     const lastShown = attempts[49];
     const nextCursor = attempts.length > 50 ? `${lastShown.occurred_at}_${lastShown.reference}` : null;
-    return { name: workspace.name, managed: workspace.managed, summary, attempts: attempts.slice(0, 50), hasMore: nextCursor !== null, nextCursor };
+    return { name: workspace.name, managed: workspace.managed, summary, dailyUsage, attempts: attempts.slice(0, 50), hasMore: nextCursor !== null, nextCursor };
   }).catch((error: unknown) => {
     if (authorized && error instanceof Error && "code" in error &&
         (error.code === "55P03" || error.code === "57014")) return undefined;
