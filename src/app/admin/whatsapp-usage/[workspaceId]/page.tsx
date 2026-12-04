@@ -11,11 +11,12 @@ import { verifiedSession } from "@/lib/workspace";
 type Props = PageProps<"/admin/whatsapp-usage/[workspaceId]">;
 
 async function UnresolvedCosts({ params, searchParams }: Props) {
-  const [{ workspaceId }, session, { after }] = await Promise.all([params, verifiedSession(), searchParams]);
+  const [{ workspaceId }, session, { after, reference }] = await Promise.all([params, verifiedSession(), searchParams]);
   const cursor = parseWhatsAppCostCursor(after);
-  if (!session || cursor === null || !z.uuid().safeParse(workspaceId).success) notFound();
+  const lookup = z.uuid().optional().safeParse(reference);
+  if (!session || cursor === null || !lookup.success || (cursor && lookup.data) || !z.uuid().safeParse(workspaceId).success) notFound();
   const routeConfigured = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).some(route => route.businessId === workspaceId);
-  const report = await readUncertainWhatsAppAttempts(getConnection(), session.user.id, workspaceId, routeConfigured, cursor);
+  const report = await readUncertainWhatsAppAttempts(getConnection(), session.user.id, workspaceId, routeConfigured, cursor, lookup.data);
   if (report === null) notFound();
   if (!report) return <main className="assistant-studio">
     <Link href="/admin/whatsapp-usage">WhatsApp AI usage</Link>
@@ -24,13 +25,18 @@ async function UnresolvedCosts({ params, searchParams }: Props) {
   </main>;
 
   const workspacePath = `/admin/whatsapp-usage/${workspaceId}`;
-  const exportQuery = cursor ? `?after=${encodeURIComponent(cursor.join("_"))}` : "";
+  const exportQuery = lookup.data ? `?reference=${lookup.data}` : cursor ? `?after=${encodeURIComponent(cursor.join("_"))}` : "";
 
   return <main className="assistant-studio">
     <Link href="/admin/whatsapp-usage">WhatsApp AI usage</Link>
     <h1>Unresolved AI attempts</h1>
     <p>{report.name} · Oldest attempts first</p>
     {report.managed && <p><Link href={`/admin/managed-workspaces?workspace=${workspaceId}`}>Open managed workspace</Link></p>}
+    <form action={workspacePath} method="get">
+      <label>Attempt reference <input name="reference" required maxLength={36} defaultValue={lookup.data} /></label>
+      <button type="submit">Find attempt</button>
+      {lookup.data && <Link href={workspacePath}>Show all unresolved attempts</Link>}
+    </form>
     <dl aria-label="Workspace unresolved totals">
       <dt>Unresolved attempts across all dates</dt><dd>{report.summary.uncertain_attempts}</dd>
       <dt>Recorded reservations</dt><dd>{formatMicrodollars(report.summary.reserved_micros)}</dd>
@@ -39,7 +45,7 @@ async function UnresolvedCosts({ params, searchParams }: Props) {
     {report.attempts.length > 0 && <p>
       <a href={`${workspacePath}/export${exportQuery}`} download>Download displayed attempts and workspace totals (JSON)</a>
     </p>}
-    {report.attempts.length === 0 ? <p>No unresolved attempts.</p> : <ul className="whatsapp-received-list">
+    {report.attempts.length === 0 ? <p>{lookup.data ? "No unresolved attempt matches this reference." : "No unresolved attempts."}</p> : <ul className="whatsapp-received-list">
       {report.attempts.map(attempt => <li key={attempt.reference}>
         <strong>{attempt.model}</strong>
         <time dateTime={attempt.occurred_at}>{attempt.occurred_at.replace("T", " ").replace("Z", " UTC")}</time>

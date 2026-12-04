@@ -8,12 +8,15 @@ const cacheHeaders = { "Cache-Control": "private, no-store" };
 
 export async function GET(request: Request, context: RouteContext<"/admin/whatsapp-usage/[workspaceId]/export">) {
   const [{ workspaceId }, session] = await Promise.all([context.params, verifiedSession()]);
-  const cursor = parseWhatsAppCostCursor(new URL(request.url).searchParams.get("after"));
+  const query = new URL(request.url).searchParams;
+  const cursor = parseWhatsAppCostCursor(query.get("after"));
+  const references = query.getAll("reference");
+  const lookup = z.uuid().optional().safeParse(references.length > 1 ? references : references[0]);
   const notFound = () => new Response(null, { status: 404, headers: cacheHeaders });
-  if (!session || cursor === null || !z.uuid().safeParse(workspaceId).success) return notFound();
+  if (!session || cursor === null || !lookup.success || (cursor && lookup.data) || !z.uuid().safeParse(workspaceId).success) return notFound();
 
   const routeConfigured = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).some(route => route.businessId === workspaceId);
-  const report = await readUncertainWhatsAppAttempts(getConnection(), session.user.id, workspaceId, routeConfigured, cursor);
+  const report = await readUncertainWhatsAppAttempts(getConnection(), session.user.id, workspaceId, routeConfigured, cursor, lookup.data);
   if (report === null) return notFound();
   if (!report) return new Response(null, { status: 503, headers: cacheHeaders });
 

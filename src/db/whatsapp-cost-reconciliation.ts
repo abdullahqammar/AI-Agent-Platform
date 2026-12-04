@@ -33,6 +33,7 @@ export function readUncertainWhatsAppAttempts(
   workspaceId: string,
   routeConfigured: boolean,
   cursor?: z.infer<typeof costCursor>,
+  reference?: string,
 ) {
   let authorized = false;
   return client.begin("isolation level repeatable read read only", async tx => {
@@ -53,6 +54,7 @@ export function readUncertainWhatsAppAttempts(
         to_char(created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as occurred_at
       from whatsapp_ai_attempts
       where business_id=${workspaceId} and state='uncertain' and estimated_cost_micros is null
+      ${reference ? tx`and source_message_id=${reference}` : tx``}
       ${cursor ? tx`and (created_at,source_message_id)>(${cursor[0]}::timestamptz,${cursor[1]}::uuid)` : tx``}
       order by created_at,source_message_id limit 51`;
     const lastShown = attempts[49];
