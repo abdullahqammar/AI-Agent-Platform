@@ -55,9 +55,10 @@ async function readStudio(businessId: string, selection: {
           sql`select version,settings from agent_configurations where agent_id=${agent} order by version desc`,
         )
       : [];
-    const conversationQuery = sql`select c.id,c.agent_version,c.needs_human,c.test_mode,c.closed_at,u.name,ch.provider,
+    const conversationQuery = sql`select c.id,c.agent_version,c.needs_human,c.test_mode,c.closed_at,u.name,ch.provider,b.whatsapp_suspended,
       to_char(c.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as opened_at
       from conversations c
+      join businesses b on b.id=c.business_id
       join customers u on u.business_id=c.business_id and u.id=c.customer_id
       join channel_connections ch on ch.business_id=c.business_id and ch.id=c.channel_id
       where c.business_id=${businessId} and c.agent_id=${agent} and c.agent_version is not null`;
@@ -292,18 +293,20 @@ async function Studio({ params, searchParams }: Props) {
           {query.automation === "suspended" && <p role="alert">WhatsApp service is paused. Automatic replies cannot resume until service is restored.</p>}
           {query.automation === "disabled" && <p role="alert">Automatic replies are disabled for this channel.</p>}
           {query.automation === "changed" && <p role="alert">The conversation changed. Check the current assignment.</p>}
+          {data.selected?.provider === "whatsapp" && !data.selected.closed_at && data.selected.whatsapp_suspended === true &&
+            <p role="status">WhatsApp service is paused. Staff can manage this conversation, and replies can resume after service is restored.</p>}
           {data.selected?.closed_at ? <p>Resolved by staff</p> : data.selected?.provider === "whatsapp" ? (
             !data.selected.needs_human ? (
               <form action={automationAction}><button name="mode" value="takeover">Take over conversation</button></form>
             ) : staffAction ? <>
-              <form action={staffAction}>
+              {data.selected.whatsapp_suspended !== true && <form action={staffAction}>
                 <label>WhatsApp reply<textarea name="body" required maxLength={3000} /></label>
                 <button name="action" value="reply">Queue WhatsApp reply</button>
-              </form>
+              </form>}
               <form action={staffAction}>
                 <button name="action" value="resolve">Resolve and close conversation</button>
               </form>
-              <form action={automationAction}><button name="mode" value="resume">Resume automatic replies</button></form>
+              {data.selected.whatsapp_suspended !== true && <form action={automationAction}><button name="mode" value="resume">Resume automatic replies</button></form>}
             </> : <Link href={`/workspaces/${businessId}/inbox`}>Manage assignment</Link>
           ) : data.selected?.needs_human ? (
             <>
