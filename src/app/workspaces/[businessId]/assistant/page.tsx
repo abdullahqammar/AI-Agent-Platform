@@ -160,7 +160,7 @@ async function Studio({ params, searchParams }: Props) {
   const historyPath = thread ? conversationPath : `${base}?agent=${agent}${version ? `&version=${version}` : ""}`;
   const formAction = act.bind(null, businessId);
   const staffAction = data.assignment && agent && thread ? respond.bind(null, businessId, agent, thread, data.assignment.id, randomUUID()) : undefined;
-  const automationAction = agent && thread ? changeWhatsAppMode.bind(null, businessId, agent, thread) : undefined;
+  const automationAction = agent && thread ? changeWhatsAppMode.bind(null, businessId, agent, thread, data.assignment?.id ?? null) : undefined;
   const automationAllowed = data.selected?.provider === "whatsapp" && agent &&
     typeof data.selected.external_account_id === "string" &&
     whatsappConversationAutomationEnabled(businessId, agent, data.selected.external_account_id);

@@ -6,10 +6,11 @@ import { z } from "zod";
 import { whatsappConversationAutomationEnabled } from "@/lib/whatsapp/automation";
 import { asAssistantManager } from "../assistant/store";
 
-export async function changeWhatsAppMode(business: string, agent: string, thread: string, form: FormData) {
+export async function changeWhatsAppMode(business: string, agent: string, thread: string, assignment: string | null, form: FormData) {
   z.uuid().parse(agent);
   z.uuid().parse(thread);
   const mode = z.enum(["takeover", "resume"]).parse(form.get("mode"));
+  if (mode === "resume") z.uuid().parse(assignment);
   const result = await asAssistantManager(business, async ({ tx, membershipId }) => {
     await tx.execute(sql`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`);
     if (mode === "resume") {
@@ -22,7 +23,7 @@ export async function changeWhatsAppMode(business: string, agent: string, thread
       from conversations c join channel_connections ch on ch.business_id=c.business_id and ch.id=c.channel_id
       where c.business_id=${business} and c.id=${thread} and c.agent_id=${agent}
         and c.closed_at is null and ch.provider='whatsapp' for update of c`);
-    if (!current) return "changed";
+    if (!current || (mode === "resume" && !current.needs_human)) return "changed";
     if (mode === "resume") {
       if (!whatsappConversationAutomationEnabled(business, agent, current.external_account_id)) return "disabled";
       const [eligible] = await tx.execute<{ current_version: boolean | null }>(sql`
@@ -31,7 +32,7 @@ export async function changeWhatsAppMode(business: string, agent: string, thread
         join conversations c on c.business_id=a.business_id and c.id=a.conversation_id
         join agents employee on employee.business_id=c.business_id and employee.id=c.agent_id
         where a.business_id=${business} and a.conversation_id=${thread}
-          and a.membership_id=${membershipId} and a.ended_at is null`);
+          and a.id=${assignment} and a.membership_id=${membershipId} and a.ended_at is null`);
       if (!eligible) return "changed";
       if (!eligible.current_version) return "assistant-version";
       const [pending] = await tx.execute(sql`select 1 from whatsapp_outbox o join messages m
