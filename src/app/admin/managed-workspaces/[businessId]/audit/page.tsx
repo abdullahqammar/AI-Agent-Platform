@@ -16,11 +16,12 @@ const labels = {
 
 async function WorkspaceAudit({ params, searchParams }: Props) {
   const [{ businessId }, session, { before, action, channel }] = await Promise.all([params, verifiedSession(), searchParams]);
-  const filter = managedWhatsAppAuditAction.safeParse(action).data;
+  const parsedAction = managedWhatsAppAuditAction.optional().safeParse(action);
   const cursor = parseManagedWhatsAppAuditCursor(before);
   const channelId = z.uuid().optional().safeParse(channel);
-  if (!channelId.success || cursor === null || !session || !z.uuid().safeParse(businessId).success) notFound();
+  if (!parsedAction.success || !channelId.success || cursor === null || !session || !z.uuid().safeParse(businessId).success) notFound();
 
+  const filter = parsedAction.data;
   const audit = await readManagedWhatsAppAudit(getConnection(), session.user.id, businessId, cursor, filter, channelId.data);
   if (audit === null) notFound();
   if (!audit) return <main className="assistant-studio">
@@ -42,6 +43,7 @@ async function WorkspaceAudit({ params, searchParams }: Props) {
     <Link href={`/admin/managed-workspaces?workspace=${businessId}`}>Managed workspaces</Link>
     <h1>WhatsApp audit history</h1>
     <p>{audit.name} · Latest platform actions first</p>
+    <p><Link href={`/admin/whatsapp-operations?workspace=${businessId}`}>Open workspace WhatsApp operations</Link></p>
     {channelId.data && <p>Channel filter <code>{channelId.data}</code> · <Link href={pageHref(filter)}>Clear channel filter</Link></p>}
     <nav aria-label="Audit action">
       <Link aria-current={!filter ? "page" : undefined} href={path}>All actions</Link>
