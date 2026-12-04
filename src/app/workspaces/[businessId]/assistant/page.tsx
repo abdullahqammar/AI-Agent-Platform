@@ -78,8 +78,13 @@ async function readStudio(businessId: string, selection: {
             order by m.occurred_at desc,m.id desc limit ${messagePageSize + 1}`,
         )
       : [];
-    const [assignment] = selected?.needs_human ? await tx.execute(sql`select id from conversation_assignments
-      where business_id=${businessId} and conversation_id=${thread} and membership_id=${membershipId} and ended_at is null`) : [];
+    const [assignment] = selected?.needs_human ? await tx.execute<{ id: string; reply_window_open: boolean }>(sql`
+      select a.id, ${selected.provider === "whatsapp" ? sql`exists (
+        select 1 from messages m where m.business_id=a.business_id and m.conversation_id=a.conversation_id
+          and m.direction='inbound' and m.occurred_at between now()-interval '24 hours' and now()
+      )` : sql`true`} as reply_window_open
+      from conversation_assignments a where a.business_id=${businessId} and a.conversation_id=${thread}
+        and a.membership_id=${membershipId} and a.ended_at is null`) : [];
     const [preference] = selected?.provider === "whatsapp" ? await tx.execute<{ id: string; language: string; expired: boolean; expires_at: string }>(sql`
       select p.id,p.language,p.expires_at<=now() as expired,
         to_char(p.expires_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as expires_at
@@ -144,7 +149,7 @@ async function Studio({ params, searchParams }: Props) {
   const olderThreads = data.threads.length > threadPageSize ? `${lastThread.opened_at}_${lastThread.id}` : null;
   const historyPath = thread ? conversationPath : `${base}?agent=${agent}${version ? `&version=${version}` : ""}`;
   const formAction = act.bind(null, businessId);
-  const staffAction = data.assignment && agent && thread ? respond.bind(null, businessId, agent, thread, String(data.assignment.id), randomUUID()) : undefined;
+  const staffAction = data.assignment && agent && thread ? respond.bind(null, businessId, agent, thread, data.assignment.id, randomUUID()) : undefined;
   const automationAction = agent && thread ? changeWhatsAppMode.bind(null, businessId, agent, thread) : undefined;
   const retention = preferenceRetentionDays();
   const languages = preferredLanguages();
@@ -299,10 +304,10 @@ async function Studio({ params, searchParams }: Props) {
             !data.selected.needs_human ? (
               <form action={automationAction}><button name="mode" value="takeover">Take over conversation</button></form>
             ) : staffAction ? <>
-              {data.selected.whatsapp_suspended !== true && <form action={staffAction}>
+              {data.selected.whatsapp_suspended !== true && (data.assignment?.reply_window_open ? <form action={staffAction}>
                 <label>WhatsApp reply<textarea name="body" required maxLength={3000} /></label>
                 <button name="action" value="reply">Queue WhatsApp reply</button>
-              </form>}
+              </form> : <p role="status">The WhatsApp reply window is closed. Wait for a new message from the customer to reply here.</p>)}
               <form action={staffAction}>
                 <button name="action" value="resolve">Resolve and close conversation</button>
               </form>
