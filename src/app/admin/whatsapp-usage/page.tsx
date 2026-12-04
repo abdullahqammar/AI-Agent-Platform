@@ -112,6 +112,7 @@ async function Usage({ searchParams }: Props) {
               ? <p>{formatMicrodollars(remaining)} remaining today</p>
               : <p>Daily budget reached.</p>)}
             {row.held > BigInt(0) && <p>{formatMicrodollars(row.estimated)} estimated · {formatMicrodollars(row.held)} reserved today</p>}
+            <p><Link href={`/admin/whatsapp-usage/${row.workspaceId}#daily-workspace-usage`}>View daily usage</Link></p>
             {row.unresolvedCount > 0 && <p><Link href={`/admin/whatsapp-usage/${row.workspaceId}`}>Review unresolved attempts</Link></p>}
             {row.overReservation && <p>An attempt exceeded its reservation. New AI generation is blocked for the rest of the UTC day.</p>}
           </li>;
