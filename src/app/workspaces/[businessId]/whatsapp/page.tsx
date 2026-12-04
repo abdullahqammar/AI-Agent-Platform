@@ -14,6 +14,12 @@ import { saveWhatsAppCredential, saveWhatsAppSetup } from "./actions";
 
 type Props = PageProps<"/workspaces/[businessId]/whatsapp">;
 
+function setupReadTimedOut(error: unknown) {
+  const cause = error instanceof Error ? error.cause : undefined;
+  return [error, cause].some(value => value instanceof Error && "code" in value &&
+    (value.code === "55P03" || value.code === "57014"));
+}
+
 async function readWhatsAppSetup(businessId: string) {
   let authorized = false;
   return withWorkspaceRoles(businessId, ["Owner"], async ({ tx }) => {
@@ -56,20 +62,21 @@ async function readWhatsAppSetup(businessId: string) {
         invalidFormat: value !== undefined && !readable,
       };
     });
-    const credentialHistory = await tx.execute<{
+    const credentialHistory = await tx.transaction(historyTx => historyTx.execute<{
       id: string; action: string; target_id: string | null; membership_id: string | null; occurred_at: string;
     }>(sql`
       select id,action,target_id,membership_id,
         to_char(created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') as occurred_at
       from audit_events where business_id=${businessId}
         and action in ('whatsapp.credential.rotate','whatsapp.credential.revoke')
-      order by created_at desc,id desc limit 15`);
+      order by created_at desc,id desc limit 15`)).catch((error: unknown) => {
+      if (setupReadTimedOut(error)) return undefined;
+      throw error;
+    });
     return { business, channels, credentialHistory };
   }).catch((error: unknown) => {
     if (error instanceof TenantAccessDenied) notFound();
-    const cause = error instanceof Error ? error.cause : undefined;
-    if (authorized && cause instanceof Error && "code" in cause &&
-        (cause.code === "55P03" || cause.code === "57014")) return undefined;
+    if (authorized && setupReadTimedOut(error)) return undefined;
     throw error;
   });
 }
@@ -193,7 +200,8 @@ async function Setup({ params, searchParams }: Props) {
           </section>)}
         </section>
       )}
-      {credentialHistory.length > 0 && <section className="channel-card" aria-labelledby="credential-history">
+      {credentialHistory === undefined && <p role="status">Recent credential changes could not be loaded. Reload this page to try again.</p>}
+      {credentialHistory && credentialHistory.length > 0 && <section className="channel-card" aria-labelledby="credential-history">
         <h2 id="credential-history">Recent credential changes</h2>
         <ul className="whatsapp-received-list">
           {credentialHistory.map(event => {
