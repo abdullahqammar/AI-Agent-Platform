@@ -24,7 +24,7 @@ export function readWhatsAppOperations(
   workspaceIds: Iterable<string>,
 ) {
   let authorized = false;
-  return client.begin("read only", async tx => {
+  return client.begin("isolation level repeatable read read only", async tx => {
     await tx`select set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
     const [admin] = await tx`select 1 from platform_admins where user_id=${userId}`;
     if (!admin) return null;
