@@ -45,8 +45,8 @@ async function candidates(client: Client, route: WhatsAppRoute, dispatch: boolea
       insert into audit_events(business_id,action,target_id)
       select ${route.businessId},'whatsapp.automation.lease_expired',thread from changed returning id`;
     if (service.whatsapp_suspended) return { expired: recovered.length, queued: [], inbound: [], paused: true };
-    const queued = dispatch ? await tx<{ id: string }[]>`
-      select m.id from whatsapp_outbox o join messages m on m.business_id=o.business_id and m.id=o.message_id
+    const queued = dispatch ? await tx<{ id: string; conversation_id: string }[]>`
+      select m.id,m.conversation_id from whatsapp_outbox o join messages m on m.business_id=o.business_id and m.id=o.message_id
       join conversations c on c.business_id=m.business_id and c.id=m.conversation_id
       join channel_connections ch on ch.business_id=m.business_id and ch.id=m.channel_id
       where o.business_id=${route.businessId} and ch.provider='whatsapp' and ch.external_account_id=${route.phoneNumberId}
@@ -102,13 +102,23 @@ export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], 
       stats.recovered += jobs.expired;
       if (jobs.paused) stats.pausedRoutes++;
       if (options.dispatch) {
+        const failedConversations = new Set<string>();
         for (const job of jobs.queued) {
-          if (options.signal?.aborted) return;
-          const outcome = await dispatchWhatsAppReply(client, route, job.id, options.dispatch);
-          if (outcome) {
-            stats.dispatch++;
-            stats.dispatchOutcomes[outcome]++;
+          if (options.signal?.aborted) break;
+          if (failedConversations.has(job.conversation_id)) continue;
+          try {
+            const outcome = await dispatchWhatsAppReply(client, route, job.id, options.dispatch);
+            if (outcome) {
+              stats.dispatch++;
+              stats.dispatchOutcomes[outcome]++;
+            }
+          } catch {
+            failedConversations.add(job.conversation_id);
           }
+        }
+        if (failedConversations.size) {
+          stats.failedRoutes++;
+          return;
         }
       }
       if (options.model) {

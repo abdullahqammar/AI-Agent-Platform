@@ -332,6 +332,28 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           return Response.json({ messages: [{ id: "wamid.synthetic-outbound" }] });
         }) as typeof fetch };
       assert.equal(await dispatchWhatsAppReply(client, { ...route, businessId: b }, ids[0], options), undefined);
+      const independentReply = await withTenant(request, permission, async ({ tx, membershipId }) => {
+        const [original] = await tx.select().from(schema.messages).where(eq(schema.messages.id, ids[0]));
+        await tx.update(schema.whatsappOutbox).set({ createdAt: new Date("2020-01-01T00:00:00Z") })
+          .where(eq(schema.whatsappOutbox.messageId, ids[0]));
+        const [customer] = await tx.insert(schema.customers).values({ businessId: a }).returning();
+        await tx.insert(schema.customerIdentities).values({
+          businessId: a, channelId: original.channelId, customerId: customer.id, externalCustomerId: "15550099876",
+        });
+        const [thread] = await tx.insert(schema.conversations).values({
+          businessId: a, channelId: original.channelId, customerId: customer.id, agentId: ownAgent, agentVersion: 1, needsHuman: true,
+        }).returning();
+        await tx.insert(schema.conversationAssignments).values({ businessId: a, conversationId: thread.id, membershipId });
+        await tx.insert(schema.messages).values({
+          businessId: a, channelId: original.channelId, conversationId: thread.id, direction: "inbound", body: "Hello from a second customer",
+        });
+        const [reply] = await tx.insert(schema.messages).values({
+          businessId: a, channelId: original.channelId, conversationId: thread.id, direction: "outbound",
+          body: "Independent reply", staffMembershipId: membershipId,
+        }).returning();
+        await tx.insert(schema.whatsappOutbox).values({ businessId: a, messageId: reply.id });
+        return reply.id;
+      });
       const locked = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
       const lock = client.begin(async tx => {
@@ -347,10 +369,25 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Outbox claim exceeded test limit")), 8000).unref()),
         ]), { code: "55P03" });
         assert.equal(calls, 0);
+        const recipients: string[] = [];
+        const cycle = await runWhatsAppCycle(client, [route], {
+          dispatch: { ...options, send: async (_url, init) => {
+            recipients.push(JSON.parse(String(init?.body)).to);
+            return Response.json({ messages: [{ id: "wamid.independent-dispatch" }] });
+          } },
+        });
+        assert.equal(cycle.failedRoutes, 1);
+        assert.equal(cycle.dispatchOutcomes.accepted, 1);
+        assert.deepEqual(recipients, ["15550099876"]);
       } finally {
         release.resolve();
         await lock;
       }
+      await withTenant(request, permission, async ({ tx }) => {
+        const rows = await tx.select().from(schema.whatsappOutbox).where(inArray(schema.whatsappOutbox.messageId, [...ids, independentReply]));
+        assert.equal(rows.find(row => row.messageId === independentReply)?.state, "accepted");
+        assert.ok(ids.every(id => rows.find(row => row.messageId === id)?.state === "queued"));
+      });
       const preference = process.env.AGENTFLOW_WORKSPACE_FEATURE_PREFERENCES;
       delete process.env.AGENTFLOW_WORKSPACE_FEATURE_PREFERENCES;
       try {
