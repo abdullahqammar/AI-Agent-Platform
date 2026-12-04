@@ -234,12 +234,14 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
       const failed = Promise.withResolvers<void>();
       const healthy = Promise.withResolvers<void>();
       let output = "";
+      let diagnostics = "";
       worker.stdout.on("data", chunk => {
         output += String(chunk);
         if (output.includes("WhatsApp worker polling healthy.")) healthy.resolve();
       });
       worker.stderr.on("data", chunk => {
-        if (String(chunk).includes("WhatsApp worker cycle failed. Retrying polling.")) failed.resolve();
+        diagnostics += String(chunk);
+        if (/failures: \{ polling: 1, dispatch: 0, generation: 0 \}/.test(diagnostics)) failed.resolve();
       });
       async function waitForEvent(event: Promise<void>, label: string) {
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -266,6 +268,11 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal(code, 0);
         assert.equal(signal, null);
         assert.match(output, /AgentFlow WhatsApp worker stopped/);
+        assert.match(diagnostics, /WhatsApp worker cycle failed. Retrying polling./);
+        assert.match(diagnostics, /delay: 2000/);
+        for (const routeIdentifier of [a, ownAgent, phoneNumberId]) {
+          assert.equal((output + diagnostics).includes(routeIdentifier), false);
+        }
       } finally {
         if (worker.exitCode === null && worker.signalCode === null) worker.kill("SIGKILL");
         await closed;
