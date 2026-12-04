@@ -1418,6 +1418,8 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal(other.managed, false);
         assert.equal(own.whatsapp_suspended, false);
         assert.equal(own.queued, baseline.queued + 2);
+        assert.equal(own.queued_behind_uncertain_delivery, baseline.queued_behind_uncertain_delivery + 2);
+        assert.equal(other.queued_behind_uncertain_delivery, 0);
         assert.ok(Number.isFinite(own.oldest_queued_ms));
         assert.equal(other.queued, 0);
         assert.equal(own.uncertain_delivery, baseline.uncertain_delivery + 1);
@@ -1433,6 +1435,8 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         // Clear the reporting fixture before testing suspension of a newly claimed reply.
         await withTenant(request, permission, ({ tx }) => tx.update(schema.whatsappOutbox)
           .set({ state: "accepted" }).where(eq(schema.whatsappOutbox.messageId, uncertainMessage)));
+        const [reconciled] = (await readWhatsAppOperations(client, actor, [a]))!;
+        assert.equal(reconciled.queued_behind_uncertain_delivery, baseline.queued_behind_uncertain_delivery);
         let calls = 0;
         const resolving = Promise.withResolvers<void>();
         const token = Promise.withResolvers<string>();

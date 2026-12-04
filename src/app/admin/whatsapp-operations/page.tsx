@@ -58,6 +58,7 @@ async function Operations({ searchParams }: Props) {
       </>}
       <dl>
         <dt>Queued replies</dt><dd>{row.queued}</dd>
+        <dt>Queued replies waiting for an earlier delivery</dt><dd>{row.queued_behind_uncertain_delivery}</dd>
         {row.oldest_queued_ms !== null && <>
           <dt>Oldest queued reply</dt><dd>{utc.format(row.oldest_queued_ms)} UTC</dd>
         </>}

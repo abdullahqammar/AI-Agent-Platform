@@ -26,6 +26,7 @@ export async function GET(request: Request) {
       workspace_id: queue.workspace_id,
       whatsapp_suspended: queue.whatsapp_suspended,
       queued: queue.queued,
+      queued_behind_uncertain_delivery: queue.queued_behind_uncertain_delivery,
       oldest_queued_ms: queue.oldest_queued_ms,
       uncertain_delivery: queue.uncertain_delivery,
       oldest_uncertain_created_ms: queue.oldest_uncertain_created_ms,

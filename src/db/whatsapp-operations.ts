@@ -8,6 +8,7 @@ type Operations = {
   whatsapp_suspended: boolean;
   managed: boolean;
   queued: number;
+  queued_behind_uncertain_delivery: number;
   oldest_queued_ms: number | null;
   uncertain_delivery: number;
   oldest_uncertain_created_ms: number | null;
@@ -36,6 +37,15 @@ export function readWhatsAppOperations(
       const [row] = await tx<Operations[]>`
         select b.id as workspace_id, b.name, b.whatsapp_suspended,
           exists (select 1 from managed_workspace_provisions where business_id=b.id) as managed, outbound.*,
+          case when outbound.queued > 0 and outbound.uncertain_delivery > 0 then (
+            select count(*)::int from whatsapp_outbox queued
+            join messages m on m.business_id=queued.business_id and m.id=queued.message_id
+            where queued.business_id=b.id and queued.state='queued'
+              and exists (select 1 from messages prior
+                join whatsapp_outbox pending on pending.business_id=prior.business_id and pending.message_id=prior.id
+                where prior.business_id=m.business_id and prior.conversation_id=m.conversation_id
+                  and pending.state='uncertain')
+          ) else 0 end as queued_behind_uncertain_delivery,
           recent_blocked.recent_blocked_replies, delivery.recent_failed_deliveries, generation.*
         from businesses b
         cross join lateral (
