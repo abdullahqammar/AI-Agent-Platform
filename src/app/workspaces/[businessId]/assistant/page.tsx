@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { latestFacts } from "../knowledge/library";
-import { whatsappConversationAutomationEnabled } from "@/lib/whatsapp/automation";
+import { configuredWhatsAppConversationRoute } from "@/lib/whatsapp/delivery";
+import { whatsappAutomationEnabled } from "@/lib/whatsapp/automation";
 import { changeWhatsAppMode } from "../inbox/automation";
 import { reviewWhatsAppPreference } from "../inbox/preferences";
 import { preferenceRetentionDays, preferredLanguages } from "@/lib/whatsapp/preferences";
@@ -163,9 +164,11 @@ async function Studio({ params, searchParams }: Props) {
   const automationAction = agent && thread && typeof data.selected?.automation_epoch === "number"
     ? changeWhatsAppMode.bind(null, businessId, agent, thread, data.assignment?.id ?? null, data.selected.automation_epoch)
     : undefined;
-  const automationAllowed = data.selected?.provider === "whatsapp" && agent &&
-    typeof data.selected.external_account_id === "string" &&
-    whatsappConversationAutomationEnabled(businessId, agent, data.selected.external_account_id);
+  const conversationRoute = data.selected?.provider === "whatsapp" && agent &&
+    typeof data.selected.external_account_id === "string"
+    ? configuredWhatsAppConversationRoute(businessId, agent, data.selected.external_account_id)
+    : undefined;
+  const automationAllowed = conversationRoute !== undefined && whatsappAutomationEnabled(conversationRoute);
   const currentAssistantVersion = current?.active === true && current.published_version != null &&
     current.published_version === data.selected?.agent_version;
   const retention = preferenceRetentionDays();
@@ -309,7 +312,7 @@ async function Studio({ params, searchParams }: Props) {
                 : "OpenAI could not return a reply. Check the server’s OpenAI API key and provider availability, or save a draft using local Ollama."}
             </p>
           )}
-          {query.staffNotice && <p role="alert">{query.staffNotice === "busy" ? "The staff action timed out. Check the conversation and try again." : query.staffNotice === "empty" ? "Enter a reply of up to 3,000 characters." : query.staffNotice === "suspended" ? "WhatsApp service is paused for this workspace." : query.staffNotice === "pending" ? "Wait for queued replies or reconcile uncertain delivery before closing this conversation." : query.staffNotice === "window" ? "A recent customer message is required to queue a WhatsApp reply." : "The assignment changed. Check the queue before replying."}</p>}
+          {query.staffNotice && <p role="alert">{query.staffNotice === "busy" ? "The staff action timed out. Check the conversation and try again." : query.staffNotice === "empty" ? "Enter a reply of up to 3,000 characters." : query.staffNotice === "suspended" ? "WhatsApp service is paused for this workspace." : query.staffNotice === "route" ? "WhatsApp routing is unavailable for this conversation. Contact your workspace owner." : query.staffNotice === "pending" ? "Wait for queued replies or reconcile uncertain delivery before closing this conversation." : query.staffNotice === "window" ? "A recent customer message is required to queue a WhatsApp reply." : "The assignment changed. Check the queue before replying."}</p>}
           {query.automation === "busy" && <p role="alert">The conversation change timed out. Check the current assignment and try again.</p>}
           {query.automation === "pending" && <p role="alert">Wait for pending AI generation or delivery to finish before resuming automation.</p>}
           {query.automation === "suspended" && <p role="alert">WhatsApp service is paused. Automatic replies cannot resume until service is restored.</p>}
@@ -322,7 +325,9 @@ async function Studio({ params, searchParams }: Props) {
             !data.selected.needs_human ? (
               <form action={automationAction}><button name="mode" value="takeover">Take over conversation</button></form>
             ) : staffAction ? <>
-              {data.selected.whatsapp_suspended !== true && (data.assignment?.reply_window_open ? <form action={staffAction}>
+              {data.selected.whatsapp_suspended !== true && (!conversationRoute
+                ? <p role="status">WhatsApp routing is unavailable for this conversation. Contact your workspace owner.</p>
+                : data.assignment?.reply_window_open ? <form action={staffAction}>
                 <label>WhatsApp reply<textarea name="body" required maxLength={3000} /></label>
                 <button name="action" value="reply">Queue WhatsApp reply</button>
               </form> : <p role="status">The WhatsApp reply window is closed. Wait for a new message from the customer to reply here.</p>)}
@@ -331,7 +336,7 @@ async function Studio({ params, searchParams }: Props) {
                 <button name="action" value="resolve" disabled={data.assignment?.pending_delivery}>Resolve and close conversation</button>
               </form>
               {data.selected.whatsapp_suspended !== true && <>
-                {!automationAllowed && <p role="status">Automatic replies are disabled for this channel. Staff replies are still available when the reply window is open.</p>}
+                {conversationRoute && !automationAllowed && <p role="status">Automatic replies are disabled for this channel. Staff replies are still available when the reply window is open.</p>}
                 {automationAllowed && !currentAssistantVersion && <p role="status">Automatic replies require this conversation’s assistant version to be active and published.</p>}
                 {data.assignment?.generation_running && <p role="status">Wait for the previous AI attempt to finish before resuming automatic replies.</p>}
                 <form action={automationAction}>

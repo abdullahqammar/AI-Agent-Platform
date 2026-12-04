@@ -1,7 +1,7 @@
 import { assistantConfig, modelCatalog } from "../assistant/config.ts";
 import { configuredManagedModel, enforceManagedModel } from "../assistant/managed-model.ts";
 import { featureAvailable } from "../feature-availability.ts";
-import { configuredRoutes, type WhatsAppRoute } from "./delivery.ts";
+import { configuredWhatsAppConversationRoute, type WhatsAppRoute } from "./delivery.ts";
 
 export function whatsappAutomationLimit(): number {
   const value = process.env.AGENTFLOW_WHATSAPP_AI_TURNS_PER_HOUR;
@@ -15,8 +15,7 @@ export function whatsappAutomationEnabled(route: WhatsAppRoute): boolean {
 }
 
 export function whatsappConversationAutomationEnabled(businessId: string, agentId: string, phoneNumberId: string) {
-  const route = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).find(item =>
-    item.businessId === businessId && item.agentId === agentId && item.phoneNumberId === phoneNumberId);
+  const route = configuredWhatsAppConversationRoute(businessId, agentId, phoneNumberId);
   return route !== undefined && whatsappAutomationEnabled(route);
 }
 

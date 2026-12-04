@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
+import { configuredWhatsAppConversationRoute } from "@/lib/whatsapp/delivery";
 import { asAssistantManager } from "../assistant/store";
 
 export async function respond(business: string, agent: string, thread: string, assignment: string, requestId: string, form: FormData) {
@@ -15,7 +16,7 @@ export async function respond(business: string, agent: string, thread: string, a
   const accepted = await asAssistantManager(business, async ({ tx, membershipId, staffName }) => {
     await tx.execute(sql`select set_config('lock_timeout','3000',true), set_config('statement_timeout','10000',true)`);
     const [service] = await tx.execute(sql`select whatsapp_suspended from businesses where id=${business} for share`);
-    const [held] = await tx.execute(sql`select c.channel_id,ch.provider from conversations c
+    const [held] = await tx.execute<{ channel_id: string; provider: string; external_account_id: string }>(sql`select c.channel_id,ch.provider,ch.external_account_id from conversations c
       join conversation_assignments a on a.business_id=c.business_id and a.conversation_id=c.id
       join channel_connections ch on ch.business_id=c.business_id and ch.id=c.channel_id
       where c.business_id=${business} and c.agent_id=${agent} and c.id=${thread}
@@ -32,6 +33,7 @@ export async function respond(business: string, agent: string, thread: string, a
     }
     if (held.provider === "whatsapp" && action === "reply") {
       if (service?.whatsapp_suspended !== false) return "suspended" as const;
+      if (!configuredWhatsAppConversationRoute(business, agent, held.external_account_id)) return "route" as const;
       const [eligible] = await tx.execute(sql`select 1 from messages
         where business_id=${business} and conversation_id=${thread} and direction='inbound'
           and occurred_at between now()-interval '24 hours' and now() limit 1`);

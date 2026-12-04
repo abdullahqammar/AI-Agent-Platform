@@ -89,3 +89,8 @@ export function readDeploymentWhatsAppRoutes() {
 export function configuredRoutes(value: string | undefined): WhatsAppRoute[] {
   return readWhatsAppRouteConfiguration(value) ?? [];
 }
+
+export function configuredWhatsAppConversationRoute(businessId: string, agentId: string, phoneNumberId: string) {
+  return configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES).find(route =>
+    route.businessId === businessId && route.agentId === agentId && route.phoneNumberId === phoneNumberId);
+}
