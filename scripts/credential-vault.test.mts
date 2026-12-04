@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";
-import { platformOpenAIKey, platformOpenAIKeyStatus, sealPlatformOpenAIKey } from "../src/lib/assistant/credential-vault.ts";
+import { credentialEncryptionAvailable, platformOpenAIKey, platformOpenAIKeyStatus, sealPlatformOpenAIKey } from "../src/lib/assistant/credential-vault.ts";
 
 test("credential encryption authenticates the key version and revocation blocks fallback", () => {
   const previousRing = process.env.AGENTFLOW_AI_KEYRING;
@@ -11,6 +11,7 @@ test("credential encryption authenticates the key version and revocation blocks 
     const second = randomBytes(32).toString("base64");
     process.env.AGENTFLOW_AI_KEYRING = JSON.stringify({ v1: first, v2: second });
     process.env.AGENTFLOW_AI_ACTIVE_KEY = "v1";
+    assert.equal(credentialEncryptionAvailable(), true);
     const synthetic = "synthetic-provider-credential";
     const sealed = sealPlatformOpenAIKey(synthetic);
     assert.equal(sealed.version, "v1");
@@ -38,6 +39,11 @@ test("credential encryption authenticates the key version and revocation blocks 
     process.env.AGENTFLOW_AI_KEYRING = JSON.stringify({ v2: second });
     assert.equal(platformOpenAIKey(row, "synthetic-deployment-key"), undefined);
     assert.equal(platformOpenAIKeyStatus(row, "synthetic-deployment-key"), "Stored key cannot be decrypted");
+    process.env.AGENTFLOW_AI_ACTIVE_KEY = "missing";
+    assert.equal(credentialEncryptionAvailable(), false);
+    process.env.AGENTFLOW_AI_ACTIVE_KEY = "v2";
+    process.env.AGENTFLOW_AI_KEYRING = "malformed";
+    assert.equal(credentialEncryptionAvailable(), false);
   } finally {
     if (previousRing === undefined) delete process.env.AGENTFLOW_AI_KEYRING;
     else process.env.AGENTFLOW_AI_KEYRING = previousRing;

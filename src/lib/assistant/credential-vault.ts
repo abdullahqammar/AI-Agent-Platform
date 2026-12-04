@@ -15,10 +15,24 @@ function encryptionKey(version: string): Buffer {
 
 const context = (scope: string, version: string) => Buffer.from(`agentflow:${scope}:${version}`);
 
-export function sealCredential(scope: string, value: string) {
+function activeEncryptionKey() {
   const version = keyVersion.parse(process.env.AGENTFLOW_AI_ACTIVE_KEY);
+  return { version, key: encryptionKey(version) };
+}
+
+export function credentialEncryptionAvailable() {
+  try {
+    activeEncryptionKey();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function sealCredential(scope: string, value: string) {
+  const { version, key } = activeEncryptionKey();
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", encryptionKey(version), iv);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(context(scope, version));
   const ciphertext = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
   return {

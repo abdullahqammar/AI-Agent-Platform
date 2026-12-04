@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import { TenantAccessDenied } from "@/db";
 import { agents, businesses } from "@/db/schema";
 import { withWorkspaceRoles } from "../assistant/store";
-import { openCredential } from "@/lib/assistant/credential-vault";
+import { credentialEncryptionAvailable, openCredential } from "@/lib/assistant/credential-vault";
 import { whatsappAutomationEnabled } from "@/lib/whatsapp/automation";
 import { whatsappCredentialRef, whatsappCredentialRevision, whatsappToken } from "@/lib/whatsapp/credentials";
 import { readWhatsAppRouteConfiguration } from "@/lib/whatsapp/delivery";
@@ -80,6 +80,7 @@ async function Setup({ params, searchParams }: Props) {
   const routes = readWhatsAppRouteConfiguration(process.env.AGENTFLOW_WHATSAPP_ROUTES);
   const routeByPhone = new Map((routes ?? [])
     .filter(route => route.businessId === businessId).map(route => [route.phoneNumberId, route]));
+  const encryptionAvailable = credentialEncryptionAvailable();
   const manageable = channels.filter(channel => channel.referenced || channel.stored || routeByPhone.has(channel.phone));
   const routeForDraftNumber = business.draft && routeByPhone.get(business.draft.phoneNumberId);
   const draftRoute = routeForDraftNumber?.accountId === business.draft?.accountId ? routeForDraftNumber : undefined;
@@ -163,11 +164,12 @@ async function Setup({ params, searchParams }: Props) {
           {credential === "stale" && <p role="alert">This credential changed after the page opened. Check its current status before trying again.</p>}
           {credential === "invalid" && <p role="alert">Choose a credential action and enter a valid token or confirm revocation.</p>}
           {credential === "channel" && <p role="alert">The platform must configure this channel before a token can be saved.</p>}
-          {credential === "unavailable" && <p role="alert">Credential encryption is unavailable.</p>}
+          {(credential === "unavailable" || (!encryptionAvailable && manageable.some(channel => routeByPhone.has(channel.phone)))) &&
+            <p role="alert">Credential encryption is unavailable. Contact your AgentFlow onboarding representative before entering a new token.</p>}
           {manageable.map(channel => <section key={channel.id} className="channel-credential-entry">
             <h3>Phone number ID ending in {channel.phone.slice(-4)}</h3>
             <p>{channel.encrypted ? (channel.readable ? "Encrypted credential stored and readable" : channel.invalidFormat ? "Stored credential format is invalid" : "Stored credential cannot be decrypted") : channel.stored ? "Revoked" : channel.referenced ? "Deployment credential reference present" : "No credential stored"}</p>
-            {routeByPhone.has(channel.phone) && (
+            {encryptionAvailable && routeByPhone.has(channel.phone) && (
               <form action={saveWhatsAppCredential.bind(null, businessId, channel.id, channel.revision)}>
                 <label>New WhatsApp token<input type="password" name="token" required maxLength={2048} autoComplete="off" /></label>
                 <button className="channel-button" name="action" value="rotate">Save encrypted token</button>

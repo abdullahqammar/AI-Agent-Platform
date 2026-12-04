@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getConnection } from "@/db/connection";
-import { platformOpenAIKeyStatus } from "@/lib/assistant/credential-vault";
+import { credentialEncryptionAvailable, platformOpenAIKeyStatus } from "@/lib/assistant/credential-vault";
 import { modelCatalog } from "@/lib/assistant/config";
 import { configuredManagedModel } from "@/lib/assistant/managed-model";
 import { verifiedSession } from "@/lib/workspace";
@@ -48,6 +48,7 @@ async function Credentials({ searchParams }: Props) {
     <p role="alert">Credential status could not be loaded. Reload this page to try again.</p>
   </main>;
   const model = configuredManagedModel();
+  const encryptionAvailable = credentialEncryptionAvailable();
   const { result } = await searchParams;
   return <main className="assistant-studio">
     <Link href="/admin">Platform administration</Link>
@@ -65,14 +66,14 @@ async function Credentials({ searchParams }: Props) {
       <p>Managed assistants use this platform connection. Saving a key does not test it or send a request.</p>
       {result === "saved" && <p role="status">Encrypted key saved.</p>}
       {result === "revoked" && <p role="status">Key revoked for managed execution.</p>}
-      {result === "unavailable" && <p role="alert">Credential encryption is unavailable. Check the server key configuration.</p>}
+      {(result === "unavailable" || !encryptionAvailable) && <p role="alert">Credential encryption is unavailable. Check the server key configuration.</p>}
       {result === "busy" && <p role="alert">The credential change timed out. Check the current status and try again.</p>}
       {result === "stale" && <p role="alert">The platform key changed after this page opened. Check the current status before trying again.</p>}
       {result === "invalid" && <p role="alert">Enter a valid provider key or confirm revocation.</p>}
-      <form action={changeOpenAIKey.bind(null, credentials.revision)}>
+      {encryptionAvailable && <form action={changeOpenAIKey.bind(null, credentials.revision)}>
         <label>New provider key<input name="key" type="password" autoComplete="off" required maxLength={512} /></label>
         <button name="action" value="save">Save encrypted key</button>
-      </form>
+      </form>}
       <form action={changeOpenAIKey.bind(null, credentials.revision)}>
         <label><input type="checkbox" name="confirm" required /> I understand managed AI requests will stop using this key.</label>
         <button name="action" value="revoke">Revoke platform key</button>
