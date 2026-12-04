@@ -1363,6 +1363,16 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         assert.equal((await readUncertainWhatsAppAttempts(client, actor, b, true))?.dailyUsage.length, 0);
         const [baseline] = (await readWhatsAppOperations(client, actor, [a]))!;
         const uncertainCreatedAt = new Date("2020-01-01T00:00:00Z");
+        const leaseExpiredAt = new Date("2020-02-01T00:00:00Z");
+        await withTenant(request, permission, async ({ tx }) => {
+          const [source] = await tx.insert(schema.messages).values({
+            businessId: a, channelId: bound.id, conversationId: bound.thread, direction: "inbound", body: "Expired lease fixture",
+          }).returning();
+          await tx.insert(schema.whatsappAiAttempts).values({
+            businessId: a, sourceMessageId: source.id, agentId: ownAgent, model: "gpt-4.1-mini",
+            state: "running", leaseUntil: leaseExpiredAt,
+          });
+        });
         const uncertainMessage = randomUUID();
         await withTenant(request, permission, async ({ tx, membershipId }) => {
           for (const id of [...jobs, uncertainMessage]) {
@@ -1404,6 +1414,9 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           baseline.oldest_uncertain_created_ms ?? Infinity, uncertainCreatedAt.getTime()));
         assert.equal(other.uncertain_delivery, 0);
         assert.equal(other.oldest_uncertain_created_ms, null);
+        assert.equal(own.expired, baseline.expired + 1);
+        assert.equal(own.oldest_expired_lease_ms, Math.min(baseline.oldest_expired_lease_ms ?? Infinity, leaseExpiredAt.getTime()));
+        assert.equal(other.oldest_expired_lease_ms, null);
         assert.equal(own.recent_failed_deliveries, 1);
         assert.equal(other.recent_failed_deliveries, 0);
         let calls = 0;

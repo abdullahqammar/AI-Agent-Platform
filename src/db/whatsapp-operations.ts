@@ -13,6 +13,7 @@ type Operations = {
   recent_failed_deliveries: number;
   running: number;
   expired: number;
+  oldest_expired_lease_ms: number | null;
 };
 
 export function readWhatsAppOperations(
@@ -59,7 +60,8 @@ export function readWhatsAppOperations(
         ) delivery
         cross join lateral (
           select count(*) filter (where lease_until>now())::int as running,
-            count(*) filter (where lease_until<=now())::int as expired
+            count(*) filter (where lease_until<=now())::int as expired,
+            (extract(epoch from min(lease_until) filter (where lease_until<=now())) * 1000)::float8 as oldest_expired_lease_ms
           from whatsapp_ai_attempts where business_id=b.id and state='running'
         ) generation
         where b.id=${workspaceId}`;

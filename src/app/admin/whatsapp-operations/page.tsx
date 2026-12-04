@@ -53,6 +53,9 @@ async function Operations({ searchParams }: Props) {
         <dt>Replies with a delivery failure in the past 24 hours</dt><dd>{row.recent_failed_deliveries}</dd>
         <dt>Active AI generation leases</dt><dd>{row.running}</dd>
         <dt>Expired AI generation leases</dt><dd>{row.expired}</dd>
+        {row.oldest_expired_lease_ms !== null && <>
+          <dt>Oldest expired AI lease</dt><dd>{utc.format(row.oldest_expired_lease_ms)} UTC</dd>
+        </>}
       </dl>
     </section>)}
   </main>;
