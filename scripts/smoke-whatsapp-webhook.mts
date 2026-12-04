@@ -67,7 +67,17 @@ try {
   const unknown = payload("999990123");
   await expectResponse(await post(unknown, sign(unknown)), 503);
   const delivery = payload(phoneNumberId);
-  const results = await Promise.all([post(delivery, sign(delivery)), post(delivery, sign(delivery))]);
+  const signature = sign(delivery);
+  await db.begin(async tx => {
+    await tx`select set_config('agentflow.business_id', ${businessId}, true)`;
+    const channels = await tx`select id from channel_connections
+      where business_id=${businessId} and external_account_id=${phoneNumberId} for update`;
+    assert.equal(channels.length, 1);
+    await expectResponse(await post(delivery, signature), 503);
+    const rows = await tx`select id from whatsapp_inbound_events where provider_message_id=${messageId}`;
+    assert.equal(rows.length, 0);
+  });
+  const results = await Promise.all([post(delivery, signature), post(delivery, signature)]);
   for (const response of results) await expectResponse(response, 200);
 
   await db.begin(async tx => {
