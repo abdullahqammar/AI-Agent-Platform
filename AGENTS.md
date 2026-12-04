@@ -66,6 +66,12 @@ Do not introduce advanced analytics, a complex visual automation builder, additi
 - Do not weaken authentication, authorization, database roles, rate limits, or security controls to make tests pass.
 - Use separate migration-owner and restricted runtime database credentials in production, consistent with the repository's deployment design.
 
+### Launch acceptance and infrastructure
+
+Treat high or critical security findings, exposed credentials and broken tenant isolation as release blockers. Record verification separately for local, hosted and live-provider environments. Use synthetic data, avoid paid calls during development and keep secrets out of logs, fixtures, screenshots and commits. See the [architecture and security policy](docs/AGENTFLOW_ARCHITECTURE_AND_SECURITY.md) and [pilot acceptance runbook](docs/AGENTFLOW_WHATSAPP_ACCEPTANCE.md).
+
+Research hosting using public sources. Confirm persistence, worker supervision and restore behavior before recommending a plan. Production changes, account access and spending require Owner approval. Keep durable storage portable and keep Cloudflare R2 optional for the MVP.
+
 ### Performance engineering
 
 Apply performance checks throughout development. Discover the benchmarking, React and Next.js, PostgreSQL, and service-cost procedures through the centralized toolkit. Use relevant existing upstream skills on demand.
@@ -131,7 +137,7 @@ Follow docs/AI_BUSINESS_ASSISTANT.md for the first-agent acceptance criteria and
 
 ## Shared engineering toolkit
 
-For any compatible coding agent, the shared toolkit is maintained at https://github.com/abdullahqammar/ai-dev-toolkit. Locate its authorized, read-only checkout among the repositories attached to the current environment. If it is missing, report that before using a toolkit skill. Keep the skill collection outside AgentFlow. AgentFlow remains the sole development target, and its security rules, architecture and owner instructions take precedence.
+For any compatible coding agent, the shared toolkit is maintained at https://github.com/abdullahqammar/ai-dev-toolkit. Locate its authorized checkout among the repositories attached to the current environment. Use it read-only during application development. The Owner’s master directive separately authorizes verified reusable security and performance improvements in the toolkit repository. If it is missing, report that before using a toolkit skill. Keep the skill collection outside AgentFlow. AgentFlow remains the sole development target, and its security rules, architecture and owner instructions take precedence.
 
 Read the toolkit's `AGENT-BOOTSTRAP.md` and `AGENTS.md` for orientation. Select a relevant skill from `skills/catalog.json` or `skills/INDEX.md`, then read only that skill and the supporting material needed for the task. Review provenance, license, executable scripts, dependencies and required permissions before use. Native skill discovery depends on the host. An agent with ordinary repository read access can use the same discovery files directly. Use `mcp/` for connection guidance and verify tool availability and authentication in the current environment before relying on a service.
 

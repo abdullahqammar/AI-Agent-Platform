@@ -67,17 +67,6 @@ export async function prepareWhatsAppReply(
     const config = whatsappAssistantConfig(source.settings, workspace.managed);
     if (!config ||
         typeof source.body !== "string" || source.body.length > 3000) return handoff();
-    const [savedPreference] = await tx<{ id: string; language: string }[]>`select id,language from whatsapp_customer_preferences
-      where business_id=${route.businessId} and customer_id=${source.customer_id} and channel_id=${source.channel_id}
-        and agent_id=${agentId} and expires_at>now()`;
-    const language = preferenceRetentionDays() && savedPreference ? preferredLanguages().get(String(savedPreference.language)) : undefined;
-    const history = await tx<{ direction: string; body: string }[]>`
-      select m.direction,m.body from messages m left join whatsapp_outbox o
-        on o.business_id=m.business_id and o.message_id=m.id
-      where m.conversation_id=${source.thread} and m.id<>${inboundId}
-        and m.access_generation=${source.access_generation} and m.body is not null
-        and (m.direction='inbound' or o.state='accepted')
-      order by m.occurred_at desc,m.id desc limit 12`;
     const [usage] = await tx<{ turns: number; reserved_at: string }[]>`
       select count(*)::int as turns, statement_timestamp()::text as reserved_at from audit_events
       where business_id=${route.businessId} and action='whatsapp.automation.attempt'
@@ -91,6 +80,17 @@ export async function prepareWhatsAppReply(
       from whatsapp_ai_attempts where business_id=${route.businessId}
         and created_at >= date_trunc('day', ${usage.reserved_at}::timestamptz at time zone 'UTC') at time zone 'UTC'`;
     if (budget.exceeded || BigInt(budget.consumed) + BigInt(reserve) > BigInt(pricing.budget)) return handoff();
+    const [savedPreference] = preferenceRetentionDays() ? await tx<{ id: string; language: string }[]>`select id,language from whatsapp_customer_preferences
+      where business_id=${route.businessId} and customer_id=${source.customer_id} and channel_id=${source.channel_id}
+        and agent_id=${agentId} and expires_at>now()` : [];
+    const language = savedPreference ? preferredLanguages().get(String(savedPreference.language)) : undefined;
+    const history = await tx<{ direction: string; body: string }[]>`
+      select m.direction,m.body from messages m left join whatsapp_outbox o
+        on o.business_id=m.business_id and o.message_id=m.id
+      where m.conversation_id=${source.thread} and m.id<>${inboundId}
+        and m.access_generation=${source.access_generation} and m.body is not null
+        and (m.direction='inbound' or o.state='accepted')
+      order by m.occurred_at desc,m.id desc limit 12`;
     await tx`insert into audit_events(business_id,action,target_id,created_at)
       values(${route.businessId},'whatsapp.automation.attempt',${source.thread},${usage.reserved_at}::timestamptz)`;
     await tx`insert into whatsapp_ai_attempts(business_id,source_message_id,agent_id,model,state,lease_until,

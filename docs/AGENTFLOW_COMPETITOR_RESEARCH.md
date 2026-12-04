@@ -81,3 +81,7 @@ Research checked 24 November 2026. Relevance AI remains the primary customer-fac
 | Monitoring and storage | Redacted traces and per-tenant usage; test backup restoration and resource limits | CloudWatch for managed telemetry and RDS for managed backups/failover when operating targets require it. |
 
 Reject a stack migration, unrestricted agent toolchains and a separate cloud service per connector. Check vendor lifecycle notices, current regional support, pricing and approval immediately before proposing procurement. Sample code alone cannot establish service availability.
+
+## Hostinger hosting verification
+
+The official Hostinger API CLI source is publicly reachable. The local proxy returned HTTP 403 at the CONNECT step for the Hostinger support and developer documentation hosts. The public CLI establishes that API-based management exists. Plan-specific Next.js support, persistence, quotas, process supervision, background workers, cron, database pooling, webhooks, WebSockets, streaming, HTTPS, CDN, logs and restore capabilities remain unverified. Verify these against the intended managed hosting and VPS offerings before recommending hosting. Hosted acceptance still requires an approved plan and synthetic deployment and restore exercises. [Official CLI source](https://github.com/hostinger/api-cli/tree/65440a7b191b6bf4573419a578535d10635bd2ac) · [Hostinger Support](https://www.hostinger.com/support/) · [Hostinger Developer API](https://developers.hostinger.com/)
