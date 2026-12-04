@@ -55,8 +55,8 @@ async function candidates(client: Client, route: WhatsAppRoute, dispatch: boolea
           join messages prior on prior.business_id=other.business_id and prior.id=other.message_id
           where prior.conversation_id=c.id and other.source_message_id is not null and other.state='uncertain'))
       order by o.created_at,m.id limit 10` : [];
-    const inbound = generate ? await tx<{ id: string }[]>`
-      select latest.id from conversations c
+    const inbound = generate ? await tx<{ id: string; conversation_id: string }[]>`
+      select latest.id,c.id as conversation_id from conversations c
       join businesses b on b.id=c.business_id
       join channel_connections ch on ch.business_id=c.business_id and ch.id=c.channel_id
       join agents a on a.business_id=c.business_id and a.id=c.agent_id and a.published_version=c.agent_version
@@ -101,8 +101,8 @@ export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], 
       );
       stats.recovered += jobs.expired;
       if (jobs.paused) stats.pausedRoutes++;
+      const failedConversations = new Set<string>();
       if (options.dispatch) {
-        const failedConversations = new Set<string>();
         for (const job of jobs.queued) {
           if (options.signal?.aborted) break;
           if (failedConversations.has(job.conversation_id)) continue;
@@ -116,21 +116,23 @@ export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], 
             failedConversations.add(job.conversation_id);
           }
         }
-        if (failedConversations.size) {
-          stats.failedRoutes++;
-          return;
-        }
       }
       if (options.model) {
         for (const job of jobs.inbound) {
-          if (options.signal?.aborted) return;
-          const outcome = await prepareWhatsAppReply(client, route, job.id, options.model);
-          if (outcome?.state === "queued" || outcome?.state === "handoff") {
-            stats.generation++;
-            stats.generationOutcomes[outcome.state]++;
+          if (options.signal?.aborted) break;
+          if (failedConversations.has(job.conversation_id)) continue;
+          try {
+            const outcome = await prepareWhatsAppReply(client, route, job.id, options.model);
+            if (outcome?.state === "queued" || outcome?.state === "handoff") {
+              stats.generation++;
+              stats.generationOutcomes[outcome.state]++;
+            }
+          } catch {
+            failedConversations.add(job.conversation_id);
           }
         }
       }
+      if (failedConversations.size) stats.failedRoutes++;
     } catch {
       stats.failedRoutes++;
     }

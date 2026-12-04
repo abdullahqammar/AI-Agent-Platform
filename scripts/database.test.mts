@@ -769,9 +769,35 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
         });
         const scheduled = { ...event, id: "wamid.automation-scheduled", sender: "1234567893" };
         await storeWhatsAppDelivery(client, [scheduled], [route]);
-        const generatedCycle = await runWhatsAppCycle(client, [route], { model });
-        assert.equal(generatedCycle.generation, 1);
-        assert.deepEqual(generatedCycle.generationOutcomes, { queued: 1, handoff: 0 });
+        const stalled = { ...event, id: "wamid.stalled-generation", sender: "15550099661", occurredAt: new Date(Date.now() - 60_000) };
+        await storeWhatsAppDelivery(client, [stalled], [route]);
+        const [stalledSource] = await withTenant(request, permission, ({ tx }) =>
+          tx.select().from(schema.messages).where(eq(schema.messages.externalMessageId, stalled.id)));
+        const generationLocked = Promise.withResolvers<void>();
+        const releaseGeneration = Promise.withResolvers<void>();
+        const generationLock = client.begin(async tx => {
+          await tx`select set_config('agentflow.business_id', ${a}, true)`;
+          await tx`select id from conversations where business_id=${a} and id=${stalledSource.conversationId} for update`;
+          generationLocked.resolve();
+          await releaseGeneration.promise;
+        });
+        try {
+          await Promise.race([generationLocked.promise, generationLock]);
+          const generatedCycle = await runWhatsAppCycle(client, [route], { model });
+          assert.equal(generatedCycle.failedRoutes, 1);
+          assert.equal(generatedCycle.generation, 1);
+          assert.deepEqual(generatedCycle.generationOutcomes, { queued: 1, handoff: 0 });
+        } finally {
+          releaseGeneration.resolve();
+          await generationLock;
+        }
+        await withTenant(request, permission, async ({ tx }) => {
+          const attempts = await tx.select().from(schema.whatsappAiAttempts)
+            .where(eq(schema.whatsappAiAttempts.sourceMessageId, stalledSource.id));
+          assert.equal(attempts.length, 0);
+          await tx.update(schema.conversations).set({ closedAt: new Date() })
+            .where(eq(schema.conversations.id, stalledSource.conversationId));
+        });
         assert.equal((await runWhatsAppCycle(client, [route], { model })).generation, 0);
         assert.equal(requests, 2);
         const dispatch = { graphVersion: "v23.0", resolveCredential: async () => "synthetic-token",
