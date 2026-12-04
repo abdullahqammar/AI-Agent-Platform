@@ -773,6 +773,30 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           ));
           assert.equal(audit.createdAt.toISOString(), holds[0].createdAt.toISOString());
         });
+        const budgetDenied = { ...event, id: "wamid.budget-denied-context", sender: "15550099173" };
+        await storeWhatsAppDelivery(client, [budgetDenied], [route]);
+        const [deniedSource] = await withTenant(request, permission, ({ tx }) =>
+          tx.select().from(schema.messages).where(eq(schema.messages.externalMessageId, budgetDenied.id)));
+        const contextLocked = Promise.withResolvers<void>();
+        const releaseContext = Promise.withResolvers<void>();
+        const contextLock = client.begin(async tx => {
+          await tx`lock table public.whatsapp_customer_preferences in access exclusive mode`;
+          contextLocked.resolve();
+          await releaseContext.promise;
+        });
+        try {
+          await Promise.race([contextLocked.promise, contextLock]);
+          assert.deepEqual(await prepareWhatsAppReply(client, route, deniedSource.id, ambiguous), { state: "handoff" });
+          assert.equal(ambiguousCalls, 1);
+        } finally {
+          releaseContext.resolve();
+          await contextLock;
+        }
+        await withTenant(request, permission, async ({ tx }) => {
+          const attempts = await tx.select().from(schema.whatsappAiAttempts)
+            .where(eq(schema.whatsappAiAttempts.sourceMessageId, deniedSource.id));
+          assert.equal(attempts.length, 0);
+        });
         process.env.AGENTFLOW_WHATSAPP_AI_DAILY_BUDGETS = JSON.stringify({ [a]: 1000 });
         const gap = { ...event, id: "wamid.knowledge-gap", sender: "1234567896", body: "Do you have a verified price?" };
         await storeWhatsAppDelivery(client, [gap], [route]);
