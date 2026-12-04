@@ -11,12 +11,12 @@ export function WorkspaceNavigation({ businessId, role }: { businessId: string; 
   const managesAssistants = owner || role === "Assistant manager";
   const items = [
     { label: "Overview", href: `/dashboard?businessId=${businessId}`, path: "/dashboard", icon: LayoutDashboard },
-    ...(owner ? [{ label: "WhatsApp", href: base + "/whatsapp", path: base + "/whatsapp", icon: MessageCircle }] : []),
     ...(managesAssistants ? [
-      { label: "AI assistants", href: base + "/assistant", path: base + "/assistant", icon: Bot },
+      { label: "AI employees", href: base + "/assistant", path: base + "/assistant", icon: Bot },
       { label: "Business Connect", href: base + "/knowledge", path: base + "/knowledge", icon: Database },
-      { label: "Staff handoffs", href: base + "/inbox", path: base + "/inbox", icon: MessageSquare },
+      { label: "Conversations", href: base + "/inbox", path: base + "/inbox", icon: MessageSquare },
     ] : []),
+    ...(owner ? [{ label: "WhatsApp", href: base + "/whatsapp", path: base + "/whatsapp", icon: MessageCircle }] : []),
     { label: "Team", href: base + "/team", path: base + "/team", icon: Users },
   ];
 

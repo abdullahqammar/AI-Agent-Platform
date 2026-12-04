@@ -30,7 +30,7 @@ with sync_playwright() as playwright:
         owner.locator("[name=locationName]").fill("Studio")
         owner.locator("select").select_option("UTC")
         owner.get_by_role("button", name="Create workspace").click()
-        owner.get_by_role("link", name="Open WhatsApp setup").click()
+        owner.get_by_role("navigation", name="Workspace").get_by_role("link", name="WhatsApp", exact=True).click()
         expect(owner.get_by_role("heading", name="WhatsApp setup")).to_be_visible()
         setup_url = owner.url
         nav = owner.get_by_role("navigation", name="Workspace", exact=True)
@@ -52,7 +52,7 @@ with sync_playwright() as playwright:
         assert owner.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
         nav.get_by_role("link", name="Overview").click()
-        expect(owner.get_by_role("heading", name="Continue WhatsApp setup")).to_be_visible()
+        expect(owner.get_by_text("Account details saved. Check connection status in setup.", exact=True)).to_be_visible()
         nav.get_by_role("link", name="WhatsApp", exact=True).click()
 
         outsider.goto(setup_url)

@@ -1,6 +1,7 @@
 """Run against the local dev server with the documented provider fixture."""
 from playwright.sync_api import sync_playwright, expect
 import secrets
+from urllib.parse import urljoin
 with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox'])
     for w, h in [(1440, 900), (390, 844)]:
@@ -31,11 +32,12 @@ with sync_playwright() as pw:
         expect(p.get_by_text('Test location', exact=True).first).to_be_visible()
         layout()
         directory = p.get_by_role('region', name='Your AI workforce')
-        expect(directory.get_by_text('Give your first assistant', exact=False)).to_be_visible()
-        directory.get_by_role('link', name='Create assistant').click()
+        expect(directory.get_by_text('Employees you create will appear here.', exact=True)).to_be_visible()
+        p.get_by_role('link', name='Create AI employee', exact=True).click()
         p.get_by_label('Load template').select_option('example')
         p.get_by_role('button', name='Save new draft version').click()
         expect(p.get_by_role('button', name='Publish and enable')).to_be_disabled()
+        p.get_by_role('navigation', name='Employee setup').get_by_role('link', name='Test', exact=True).click()
         p.get_by_label('Customer name').fill('Demo tester')
         p.get_by_role('button', name='Start version test').click()
         p.get_by_label('Message', exact=True).fill('When are you open?')
@@ -55,6 +57,12 @@ with sync_playwright() as pw:
         thread = p.url
         p.get_by_role('button', name='Publish and enable').click()
         expect(p.get_by_text('Enabled · Published version 1')).to_be_visible()
+        published_url = p.url
+        p.get_by_role('link', name='Review WhatsApp setup on Overview').click()
+        expect(p.get_by_text('Published employee available')).to_be_visible()
+        p.get_by_role('link', name='Open WhatsApp setup').click()
+        expect(p.get_by_role('heading', name='WhatsApp setup')).to_be_visible()
+        p.goto(published_url)
         p.get_by_label('Customer name').fill('Published chat')
         p.get_by_role('button', name='Start published conversation').click()
         p.get_by_label('Message', exact=True).fill('When are you open?')
@@ -70,8 +78,9 @@ with sync_playwright() as pw:
         saved.click()
         expect(p.get_by_text('Disabled · Published version 1')).to_be_visible()
         p.get_by_role('link', name='Workspace overview').click()
-        p.get_by_role('link', name='Staff handoffs').click()
-        inbox = p.url
+        conversations = p.get_by_role('navigation', name='Workspace').get_by_role('link', name='Conversations', exact=True)
+        inbox = urljoin(p.url, conversations.get_attribute('href'))
+        p.goto(inbox)
         expect(p.get_by_text('Test conversation', exact=False)).to_be_visible()
         p.get_by_role('button', name='Assign to me').click()
         expect(p.get_by_role('button', name='Release assignment')).to_be_visible()

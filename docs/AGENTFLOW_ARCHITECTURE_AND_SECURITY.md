@@ -202,3 +202,23 @@ The application, PostgreSQL database, continuous WhatsApp worker and durable fil
 Cloudflare R2 is optional for initial launch. A filesystem is suitable only after verifying persistence across restarts and redeployments, capacity and inode limits, private access, backup and restoration, and access from every app or worker instance that needs the files. Keep durable uploads outside web roots, build output and temporary directories. Validate file contents and size, enforce tenant quotas, generate safe names, authorize downloads and bound parsing and extraction. Consider quarantine for document workflows according to risk.
 
 Track webhook latency, queue age, throughput, worker recovery, database latency, CPU, memory, storage and cost per completed conversation using representative synthetic workloads before proposing capacity targets. Record recovery time and recoverable data age during restore drills. Hosted metrics and live provider evidence are separate launch checks. Approval is required for deployment, spending and live operations. Commercial release is blocked by unresolved high or critical security findings, broken authorization, significant tenant isolation failures or exposed credentials.
+
+## Realignment boundaries
+
+```mermaid
+flowchart LR
+  Owner[Workspace owner or staff] --> UI[Workspace and employee studio]
+  Operator[Platform operator] --> Admin[Super Admin]
+  UI --> DB[(PostgreSQL tenant data)]
+  Admin --> Policy[Platform policy and credential controls]
+  Policy --> DB
+  Meta[WhatsApp webhook] --> Intake[Signed tenant-scoped intake]
+  Intake --> DB
+  DB --> Worker[WhatsApp worker and AI execution]
+  Policy --> Worker
+  Worker --> Providers[Approved AI and WhatsApp providers]
+```
+
+Preserve the Next.js application, tenant-scoped PostgreSQL transactions, versioned assistant settings, provider adapters and separately supervised worker. The journey should read existing records and use existing authorized mutations. A UI step is a projection of authoritative state, so it must not create a competing activation flag or bypass tested-version, channel, entitlement, preference or budget gates. Avoid shared caching for personalized progress. Business Connect owns reusable sources and grants, the employee version owns its configuration and bindings, the channel owns its connection, and the conversation owns participant state and delivery records. Commercial subscriptions may feed entitlements, while payment records and provider expenses retain separate ledgers. Introduce new service boundaries only after a measured capacity or isolation requirement. [Dify and AWS evidence](AGENTFLOW_COMPETITOR_RESEARCH.md)
+
+The current managed-workspace model policy already enforces platform model selection. Self-service workspace provisioning still shares the development model-selector path. Before accepting self-service subscriptions, distinguish commercial workspaces from authorized development workspaces at the server policy boundary and exercise draft save, publish, test, channel execution and diagnostic routes under both policies. Keep the existing developer fixture available for isolated testing.

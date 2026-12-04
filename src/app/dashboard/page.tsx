@@ -2,7 +2,7 @@ import Link from "next/link";
 import { z } from "zod";
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
-import { ArrowRight, MessageCircle, Building2, MapPin, Globe2, Bot } from "lucide-react";
+import { ArrowRight, Building2, MapPin, Globe2, Bot } from "lucide-react";
 import { verifiedSession, workspaceStore, readWorkspace } from "@/lib/workspace";
 import { TenantAccessDenied } from "@/db";
 import { Brand } from "@/components/brand";
@@ -29,21 +29,34 @@ async function Dashboard({ searchParams }: DashboardProps) {
   const studio = `/workspaces/${business.id}/assistant`;
   const whatsapp = `/workspaces/${business.id}/whatsapp`;
   const owner = role === "Owner";
+  const published = workforce?.find(agent => agent.active && agent.publishedVersion);
+  const draft = workforce?.find(agent => !agent.publishedVersion);
+  const nextStep = !workforce?.length ? { href: studio, label: "Create AI employee" }
+    : published ? (owner ? { href: whatsapp, label: "Open WhatsApp setup" } : null)
+    : draft ? { href: `${studio}?agent=${draft.id}#employee-test`, label: "Test employee" }
+    : { href: `${studio}?agent=${workforce[0].id}`, label: "Review employee" };
   return <main className="workspace">
     <WorkspaceSidebar business={business} role={role} user={session.user} />
     <section className="workspace-main"><header><span>Workspace overview</span><span className="role-label">{role}</span></header>
       <div className="workspace-body"><div className="welcome"><p className="muted">Your business workspace</p><h1>{business.name}</h1><p>Welcome, {session.user.name}. Your workspace is ready.</p></div>
-        {owner && <section className="whatsapp-launch" aria-labelledby="whatsapp-launch">
-          <span className="channel-icon"><MessageCircle size={25} aria-hidden="true" /></span>
-          <div><h2 id="whatsapp-launch">{business.whatsappSetup ? "Continue WhatsApp setup" : "Set up WhatsApp"}</h2><p>{business.whatsappSetup ? "Account details saved. Connection verification is pending." : "Start with your Meta business account and phone number IDs."}</p></div>
-          <Link className="channel-button" href={whatsapp}>Open WhatsApp setup <ArrowRight size={17} aria-hidden="true" /></Link>
+        {workforce && <section className="launch-guide" aria-labelledby="launch-heading">
+          <div>
+            <h2 id="launch-heading">Launch your WhatsApp employee</h2>
+            <p>Give your employee a role and business knowledge, test how it answers, then connect WhatsApp.</p>
+          </div>
+          <ol>
+            <li><strong>Create an employee</strong><span>{workforce.length ? "Employee created" : "Choose a name, role and responsibilities"}</span></li>
+            <li><strong>Test and publish</strong><span>{published ? "Published employee available" : "Try a customer question before publishing"}</span></li>
+            <li><strong>Connect WhatsApp</strong><span>{!owner ? "A workspace owner manages this step" : business.whatsappSuspended ? "WhatsApp replies are paused" : business.whatsappSetup ? "Account details saved. Check connection status in setup." : "Connect and verify your business number"}</span></li>
+          </ol>
+          {nextStep && <Link className="channel-button" href={nextStep.href}>{nextStep.label} <ArrowRight size={17} aria-hidden="true" /></Link>}
         </section>}
         {workforce && <section className="workforce-directory" aria-labelledby="workforce-heading">
           <div className="workforce-header"><h2 id="workforce-heading">Your AI workforce</h2>
-            <a className="workforce-create" href={studio}>Create assistant</a>
+            {workforce.length > 0 && <Link className="workforce-create" href={studio}>Create employee</Link>}
           </div>
           {workforce.length === 0
-            ? <p>Give your first assistant a role and business knowledge, then try a customer question.</p>
+            ? <p>Employees you create will appear here.</p>
             : <ul>{workforce.map(agent => <li key={agent.id}>
                 <a href={`${studio}?agent=${agent.id}`}>
                   <Bot size={19} aria-hidden="true" /><strong>{agent.name}</strong>{" "}

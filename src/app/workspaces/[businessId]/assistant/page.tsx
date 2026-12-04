@@ -142,7 +142,7 @@ async function Studio({ params, searchParams }: Props) {
   const data = await readStudio(businessId, { agent, thread, cursor, threadCursor });
   if (!data) return <main className="assistant-studio">
     <Link href={`/workspaces/${businessId}/inbox`}>Staff handoffs</Link>
-    <h1>Business assistants</h1>
+    <h1>AI employee studio</h1>
     <p role="alert">The assistant studio could not be loaded. Reload this page to try again.</p>
   </main>;
   const current = data.agents.find((a) => a.id === agent);
@@ -194,14 +194,21 @@ async function Studio({ params, searchParams }: Props) {
       <Link href={`/dashboard?businessId=${businessId}`}>
         Workspace overview
       </Link>
-      <h1>Business assistants</h1>
-      <nav aria-label="Assistants">
-        <Link href={base} aria-current={!agent ? "page" : undefined}>New assistant</Link>
+      <h1>AI employee studio</h1>
+      <nav aria-label="AI employees">
+        <Link href={base} aria-current={!agent ? "page" : undefined}>New employee</Link>
         {data.agents.map((a) => (
           <Link key={String(a.id)} aria-current={a.id === agent ? "page" : undefined} href={base + "?agent=" + a.id}>
             {String(a.name)}
           </Link>
         ))}
+      </nav>
+      <nav className="employee-steps" aria-label="Employee setup">
+        <a href="#employee-configuration">Configure</a>
+        {agent && <>
+          <a href="#employee-test">Test</a>
+          <a href="#employee-publish">Publish</a>
+        </>}
       </nav>
       <div className="workbench-content">
       {query.conversationChanged && <p role="alert">The conversation or assistant access changed while sending. Review the conversation and send your message again.</p>}
@@ -387,8 +394,8 @@ async function Studio({ params, searchParams }: Props) {
           )}
         </section>
       )}
-      <details className="studio-card" key={agent ?? "new"} open={!agent}>
-        <summary>{agent ? "Edit configuration and knowledge" : "Create an assistant"}</summary>
+      <details id="employee-configuration" className="studio-card" key={agent ?? "new"} open={!agent}>
+        <summary>{agent ? "Edit configuration and knowledge" : "Configure your employee"}</summary>
       <form action={formAction}>
         {fields}
         {retired && <p>This version used Qwen2.5 3B. Choose an available model, save a new draft and test it before publishing.</p>}
@@ -396,8 +403,9 @@ async function Studio({ params, searchParams }: Props) {
       </form>
       </details>
       {agent && <>
-      <section className="studio-card">
-          <h2>Start a conversation</h2>
+      <section id="employee-test" className="studio-card">
+          <h2>Test with a customer question</h2>
+          <p>Use a sample customer and a question your business gets often. This test stays in AgentFlow.</p>
           <form action={formAction}>
             {fields}
             <label>
@@ -418,8 +426,9 @@ async function Studio({ params, searchParams }: Props) {
             </button>
           </form>
       </section>
-      <section className="studio-card">
-        <h2>Publishing</h2>
+      <section id="employee-publish" className="studio-card">
+        <h2>Publish your employee</h2>
+        {current?.active === true && current.published_version === row.version && <p>Published in AgentFlow. <Link href={`/dashboard?businessId=${businessId}#launch-heading`}>Review WhatsApp setup on Overview</Link>.</p>}
         <form action={formAction}>
             {fields}
             <p>

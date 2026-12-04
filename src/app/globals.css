@@ -139,9 +139,7 @@ nav a,nav > span { display: flex; align-items: center; gap: 11px; padding: 10px 
 .catalogue-preview ul, ul.catalogue-preview { max-height: 20rem; overflow: auto; }
 .catalogue-preview li { padding-block: .5rem; border-bottom: 1px solid #d6dee9; }
 
-.whatsapp-launch { display: flex; align-items: center; gap: 18px; margin: 26px 0; padding: 24px; border-radius: 16px; border: 1px solid #c7e4da; background: #effaf5; }
-.whatsapp-launch p, .channel-card > p, .channel-heading p { color: #475c57; }
-.whatsapp-launch .channel-button { margin-left: auto; flex-shrink: 0; }
+.channel-card > p, .channel-heading p { color: #475c57; }
 .channel-icon { display: inline-grid; place-items: center; width: 48px; height: 48px; flex: 0 0 48px; background: #d9f0e6; color: #14674e; border-radius: 13px; }
 .channel-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: fit-content; border: 0; border-radius: 8px; background: #12634b; color: white; font-weight: 650; padding: 11px 16px; }
 .channel-button:hover { background: #0d4d3b; text-decoration: none; }
@@ -158,8 +156,6 @@ nav a,nav > span { display: flex; align-items: center; gap: 11px; padding: 10px 
 .channel-progress svg { flex: 0 0 auto; margin-top: 3px; color: #12634b; }
 .channel-progress p > * { display: block; }
 @media (max-width: 740px) {
-  .whatsapp-launch { flex-wrap: wrap; }
-  .whatsapp-launch .channel-button { margin-left: 0; }
   .channel-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -176,7 +172,7 @@ nav a,nav > span { display: flex; align-items: center; gap: 11px; padding: 10px 
 @media (max-width: 600px) {
   .workspace-sidebar { gap: 10px; padding: 15px 16px 9px; }
   .workspace-sidebar .brand { font-size: 20px; }
-  .workspace-sidebar nav { padding-bottom: 5px; }
+  .workspace-sidebar nav { flex-wrap: wrap; overflow: visible; padding-bottom: 5px; }
   .workspace-sidebar nav a { padding: 8px 10px; }
   .workspace-sidebar .sidebar-account { padding-bottom: 4px; }
 }
@@ -191,7 +187,6 @@ nav a,nav > span { display: flex; align-items: center; gap: 11px; padding: 10px 
 .workspace-sidebar .secondary { background: #304257; border-color: #6a7e96; color: #fff; }
 .workspace-sidebar .form-error { color: #ffd0d4; }
 .workspace-main header, .channel-card, .locations article { background: #f7f9fc; }
-.whatsapp-launch { background: #dcece6; border-color: #a9cbbf; }
 .channel-icon { background: #c7e4d8; color: #13583f; }
 
 .whatsapp-received-list { list-style: none; margin: 12px 0 0; padding: 0; }
@@ -214,3 +209,42 @@ nav a,nav > span { display: flex; align-items: center; gap: 11px; padding: 10px 
 .channel-credential-entry input[type="checkbox"] { width: auto; min-height: 0; }
 
 .learning-excerpt { margin: 10px 0; padding: 10px 14px; border-left: 3px solid #a4b5c6; background: #f7f9fc; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.launch-guide {
+  display: grid;
+  justify-items: start;
+  gap: 1.25rem;
+  margin: 1.5rem 0;
+  padding: clamp(1rem, 4vw, 1.75rem);
+  border: 1px solid #cbd8e8;
+  border-radius: 1rem;
+  background: #f3f7fc;
+}
+.launch-guide h2 { margin: 0 0 .4rem; }
+.launch-guide p, .launch-guide li span { color: #475569; }
+.launch-guide ol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .75rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.launch-guide li {
+  display: grid;
+  align-content: start;
+  gap: .35rem;
+  border: 1px solid #d6dee9;
+  border-radius: .65rem;
+  background: white;
+  padding: .85rem;
+}
+.employee-steps {
+  margin-block: 1rem;
+  padding: .85rem 0;
+  border-block: 1px solid #d6dee9;
+}
+@media (max-width: 700px) {
+  .launch-guide ol { grid-template-columns: 1fr; }
+}

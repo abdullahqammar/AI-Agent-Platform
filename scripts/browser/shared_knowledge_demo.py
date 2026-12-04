@@ -35,6 +35,7 @@ with sync_playwright() as pw:
         owner.locator("select").select_option("UTC")
         owner.get_by_role("button", name="Create workspace").click()
         owner.get_by_role("link", name="Business Connect").click()
+        owner.wait_for_url("**/knowledge")
         library = owner.url
         owner.get_by_label("Fact name").fill("Hours")
         owner.get_by_label("Business information").fill("Open on Mondays.")

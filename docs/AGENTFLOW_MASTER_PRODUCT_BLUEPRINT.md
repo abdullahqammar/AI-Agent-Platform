@@ -896,3 +896,15 @@ Customer AI serves an identified channel and its published employee version. Bus
 Support guided website discovery, selected pages and exclusions, reviewed imports, mapping, sync schedules and health. Catalogue, product specifications, price, stock, services, customers, orders, suppliers, bookings, locations and policies have distinct record types and freshness needs. Prefer a verified live read for volatile values. A business owner should be able to trace a claim to its source and understand when a value could last be verified.
 
 Release progressively under the existing three-stage strategy. Scope grants, provenance, access checks and revocation are prerequisites. Source count, crawl volume, storage, sync cadence, API use and advanced actions are candidate workspace entitlements. Prices, external procurement and payment activation remain owner decisions. See the request flow and release tests in AGENTFLOW_ARCHITECTURE_AND_SECURITY.md and the sequence in AGENTFLOW_MASTER_ROADMAP.md.
+
+## Product information architecture and launch journey
+
+| Scope | Customer-facing structure | Authority |
+| --- | --- | --- |
+| Public | Product, setup and subscription explanation, sign-in, registration, legal terms and support | Public identity and commercial copy are platform-owned. |
+| Workspace | Overview, AI employees, Business Connect, Conversations and contacts, WhatsApp, Team, Usage, Billing and Settings | Workspace staff see destinations allowed by their role. Only implemented destinations appear in navigation. |
+| Employee studio | Role, responsibilities, behavior, approved knowledge, authorized tools, memory and escalation, version test, publish, deployment and monitoring | Workspace configuration belongs to the employee and its versions. Provider selection and credentials belong to platform policy for commercial service. |
+| Platform | Super Admin for managed businesses, credentials, model policy, subscriptions, costs, channel health and audit | Platform authority is distinct from customer workspace membership. Support access to private content requires a separate authorization path. |
+| Independent Admin AI | Future workspace employee for internal analysis and authorized operations | Separate identity, memory, tools, permissions and metering. Customer AI insights are explicitly granted. |
+
+Self-service acceptance follows registration, workspace creation, subscription selection, employee configuration, approved knowledge, version test, publish, WhatsApp verification, activation, conversation management, usage and subscription management. Managed acceptance starts with an audited Super Admin provision and customer ownership handoff, then uses the same employee, knowledge, channel and conversation journey. A saved number, a published version, inbound receipt, provider acceptance and customer delivery are distinct states. Each journey needs browser evidence across eligible roles, real persisted states and negative authorization checks before acceptance. [Roadmap and sequencing](AGENTFLOW_MASTER_ROADMAP.md)
