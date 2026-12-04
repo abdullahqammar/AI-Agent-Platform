@@ -3,8 +3,7 @@
 import { sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { configuredRoutes } from "@/lib/whatsapp/delivery";
-import { whatsappAutomationEnabled } from "@/lib/whatsapp/automation";
+import { whatsappConversationAutomationEnabled } from "@/lib/whatsapp/automation";
 import { asAssistantManager } from "../assistant/store";
 
 export async function changeWhatsAppMode(business: string, agent: string, thread: string, form: FormData) {
@@ -19,15 +18,13 @@ export async function changeWhatsAppMode(business: string, agent: string, thread
         select whatsapp_suspended from businesses where id=${business} for share`);
       if (!service || service.whatsapp_suspended) return "suspended";
     }
-    const [current] = await tx.execute(sql`select c.needs_human,ch.external_account_id
+    const [current] = await tx.execute<{ needs_human: boolean; external_account_id: string }>(sql`select c.needs_human,ch.external_account_id
       from conversations c join channel_connections ch on ch.business_id=c.business_id and ch.id=c.channel_id
       where c.business_id=${business} and c.id=${thread} and c.agent_id=${agent}
         and c.closed_at is null and ch.provider='whatsapp' for update of c`);
     if (!current) return "changed";
     if (mode === "resume") {
-      const route = configuredRoutes(process.env.AGENTFLOW_WHATSAPP_ROUTES)
-        .find(item => item.businessId === business && item.agentId === agent && item.phoneNumberId === current.external_account_id);
-      if (!route || !whatsappAutomationEnabled(route)) return "disabled";
+      if (!whatsappConversationAutomationEnabled(business, agent, current.external_account_id)) return "disabled";
       const [eligible] = await tx.execute(sql`select 1 from conversation_assignments a
         join conversations c on c.business_id=a.business_id and c.id=a.conversation_id
         join agents employee on employee.business_id=c.business_id and employee.id=c.agent_id

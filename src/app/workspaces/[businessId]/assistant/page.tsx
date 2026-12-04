@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { latestFacts } from "../knowledge/library";
+import { whatsappConversationAutomationEnabled } from "@/lib/whatsapp/automation";
 import { changeWhatsAppMode } from "../inbox/automation";
 import { reviewWhatsAppPreference } from "../inbox/preferences";
 import { preferenceRetentionDays, preferredLanguages } from "@/lib/whatsapp/preferences";
@@ -55,7 +56,7 @@ async function readStudio(businessId: string, selection: {
           sql`select version,settings from agent_configurations where agent_id=${agent} order by version desc`,
         )
       : [];
-    const conversationQuery = sql`select c.id,c.agent_version,c.needs_human,c.test_mode,c.closed_at,u.name,ch.provider,b.whatsapp_suspended,
+    const conversationQuery = sql`select c.id,c.agent_version,c.needs_human,c.test_mode,c.closed_at,u.name,ch.provider,ch.external_account_id,b.whatsapp_suspended,
       to_char(c.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as opened_at
       from conversations c
       join businesses b on b.id=c.business_id
@@ -160,6 +161,9 @@ async function Studio({ params, searchParams }: Props) {
   const formAction = act.bind(null, businessId);
   const staffAction = data.assignment && agent && thread ? respond.bind(null, businessId, agent, thread, data.assignment.id, randomUUID()) : undefined;
   const automationAction = agent && thread ? changeWhatsAppMode.bind(null, businessId, agent, thread) : undefined;
+  const automationAllowed = data.selected?.provider === "whatsapp" && agent &&
+    typeof data.selected.external_account_id === "string" &&
+    whatsappConversationAutomationEnabled(businessId, agent, data.selected.external_account_id);
   const retention = preferenceRetentionDays();
   const languages = preferredLanguages();
   const savedPreference = data.preference;
@@ -322,9 +326,10 @@ async function Studio({ params, searchParams }: Props) {
                 <button name="action" value="resolve" disabled={data.assignment?.pending_delivery}>Resolve and close conversation</button>
               </form>
               {data.selected.whatsapp_suspended !== true && <>
+                {!automationAllowed && <p role="status">Automatic replies are disabled for this channel. Staff replies are still available when the reply window is open.</p>}
                 {data.assignment?.generation_running && <p role="status">Wait for the previous AI attempt to finish before resuming automatic replies.</p>}
                 <form action={automationAction}>
-                  <button name="mode" value="resume" disabled={data.assignment?.pending_delivery || data.assignment?.generation_running}>Resume automatic replies</button>
+                  <button name="mode" value="resume" disabled={!automationAllowed || data.assignment?.pending_delivery || data.assignment?.generation_running}>Resume automatic replies</button>
                 </form>
               </>}
             </> : <Link href={`/workspaces/${businessId}/inbox`}>Manage assignment</Link>
