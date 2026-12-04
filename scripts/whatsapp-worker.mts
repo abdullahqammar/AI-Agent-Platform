@@ -118,12 +118,14 @@ async function runWorker() {
   console.log("AgentFlow WhatsApp worker started.", { routes: routes.length, allowSend, allowModel });
   try {
     while (!shutdown.signal.aborted) {
+      let failures: Awaited<ReturnType<typeof runWhatsAppCycle>>["failures"] | undefined;
       try {
         const stats = await runWhatsAppCycle(client, routes, {
           signal: shutdown.signal,
           dispatch: allowSend && graphVersion ? { graphVersion, resolveCredential: ref => resolveWhatsAppCredential(client, ref) } : undefined,
           model: allowModel ? { resolveKey: () => readPlatformOpenAIKey(client), send: fetch } : undefined,
         });
+        failures = stats.failures;
         const madeProgress = stats.recovered > 0 || stats.generation > 0 || stats.dispatch > 0;
         if (madeProgress) console.log("WhatsApp worker progress.", stats);
         if (shutdown.signal.aborted) break;
@@ -144,7 +146,7 @@ async function runWorker() {
         if (stats.failedRoutes) {
           nextHeartbeat = 0;
           if (now >= nextDegradedNotice) {
-            console.warn("WhatsApp worker route failures.", { failedRoutes: stats.failedRoutes, pausedRoutes: stats.pausedRoutes, routes: routes.length });
+            console.warn("WhatsApp worker route failures.", { failedRoutes: stats.failedRoutes, pausedRoutes: stats.pausedRoutes, routes: routes.length, failures });
             nextDegradedNotice = now + 60_000;
           }
         } else {
@@ -159,7 +161,7 @@ async function runWorker() {
         if (shutdown.signal.aborted) break;
         nextHeartbeat = 0;
         delay = Math.min(delay * 2, 30000);
-        console.warn("WhatsApp worker cycle failed. Retrying polling.", { delay });
+        console.warn("WhatsApp worker cycle failed. Retrying polling.", { delay, ...(failures && { failures }) });
       }
       await sleep(delay, undefined, { signal: shutdown.signal }).catch(() => undefined);
     }

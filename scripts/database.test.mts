@@ -377,6 +377,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           } },
         });
         assert.equal(cycle.failedRoutes, 1);
+        assert.deepEqual(cycle.failures, { polling: 0, dispatch: 1, generation: 0 });
         assert.equal(cycle.dispatchOutcomes.accepted, 1);
         assert.deepEqual(recipients, ["15550099876"]);
       } finally {
@@ -785,6 +786,7 @@ test("AgentFlow schema and tenant boundaries", async (t) => {
           await Promise.race([generationLocked.promise, generationLock]);
           const generatedCycle = await runWhatsAppCycle(client, [route], { model });
           assert.equal(generatedCycle.failedRoutes, 1);
+          assert.deepEqual(generatedCycle.failures, { polling: 0, dispatch: 0, generation: 1 });
           assert.equal(generatedCycle.generation, 1);
           assert.deepEqual(generatedCycle.generationOutcomes, { queued: 1, handoff: 0 });
         } finally {

@@ -83,7 +83,7 @@ export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], 
   signal?: AbortSignal;
 }) {
   const stats = { recovered: 0, generation: 0, dispatch: 0, failedRoutes: 0, pausedRoutes: 0, dispatchOutcomes: { accepted: 0, uncertain: 0, blocked: 0 },
-    generationOutcomes: { queued: 0, handoff: 0 },
+    generationOutcomes: { queued: 0, handoff: 0 }, failures: { polling: 0, dispatch: 0, generation: 0 },
   };
   const byWorkspace = new Map<string, WhatsAppRoute[]>();
   for (const route of routes) {
@@ -113,6 +113,7 @@ export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], 
               stats.dispatchOutcomes[outcome]++;
             }
           } catch {
+            stats.failures.dispatch++;
             failedConversations.add(job.conversation_id);
           }
         }
@@ -128,12 +129,14 @@ export async function runWhatsAppCycle(client: Client, routes: WhatsAppRoute[], 
               stats.generationOutcomes[outcome.state]++;
             }
           } catch {
+            stats.failures.generation++;
             failedConversations.add(job.conversation_id);
           }
         }
       }
       if (failedConversations.size) stats.failedRoutes++;
     } catch {
+      stats.failures.polling++;
       stats.failedRoutes++;
     }
   }
