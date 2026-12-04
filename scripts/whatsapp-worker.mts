@@ -124,7 +124,8 @@ async function runWorker() {
           dispatch: allowSend && graphVersion ? { graphVersion, resolveCredential: ref => resolveWhatsAppCredential(client, ref) } : undefined,
           model: allowModel ? { resolveKey: () => readPlatformOpenAIKey(client), send: fetch } : undefined,
         });
-        if (stats.recovered || stats.generation || stats.dispatch) console.log("WhatsApp worker progress.", stats);
+        const madeProgress = stats.recovered > 0 || stats.generation > 0 || stats.dispatch > 0;
+        if (madeProgress) console.log("WhatsApp worker progress.", stats);
         if (shutdown.signal.aborted) break;
         if (process.env.AGENTFLOW_PURGE_EXPIRED_CUSTOMER_PREFERENCES === "true" && preferenceRetentionDays() &&
             performance.now() >= nextRetentionSweep) {
@@ -138,7 +139,7 @@ async function runWorker() {
           nextRetentionSweep = performance.now() + 60_000;
         }
         if (shutdown.signal.aborted) break;
-        if (stats.failedRoutes === routes.length) throw new Error("All worker routes failed");
+        if (stats.failedRoutes === routes.length && !madeProgress) throw new Error("Worker routes failed without progress");
         const now = performance.now();
         if (stats.failedRoutes) {
           nextHeartbeat = 0;
