@@ -2,9 +2,9 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { z } from "zod";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { TenantAccessDenied } from "@/db";
-import { whatsappInboundEvents } from "@/db/schema";
+import { conversations, messages, whatsappInboundEvents } from "@/db/schema";
 import { asAssistantManager } from "../assistant/store";
 import { assign } from "./actions";
 
@@ -40,15 +40,29 @@ async function readInbox(businessId: string, filter: keyof typeof inboxFilters, 
           : filter === "mine" ? sql`and c.needs_human and assignment.membership_id=${membershipId}` : sql``}
         ${cursor ? sql`and (c.created_at,c.id)>(${cursor[0]}::timestamptz,${cursor[1]}::uuid)` : sql``}
         order by c.created_at,c.id limit ${pageSize + 1}`);
-    const received = await tx.select({
+    const recent = tx.select({
       id: whatsappInboundEvents.id,
+      businessId: whatsappInboundEvents.businessId,
+      channelId: whatsappInboundEvents.channelId,
+      providerMessageId: whatsappInboundEvents.providerMessageId,
       sender: whatsappInboundEvents.sender,
       body: whatsappInboundEvents.body,
       occurredAt: whatsappInboundEvents.occurredAt,
     }).from(whatsappInboundEvents)
       .where(eq(whatsappInboundEvents.businessId, businessId))
       .orderBy(desc(whatsappInboundEvents.occurredAt), desc(whatsappInboundEvents.id))
-      .limit(25);
+      .limit(25).as("recent_whatsapp");
+    const received = await tx.select({
+      id: recent.id, sender: recent.sender, body: recent.body, occurredAt: recent.occurredAt,
+      thread: conversations.id, agent: conversations.agentId,
+    }).from(recent)
+      .leftJoin(messages, and(eq(messages.businessId, recent.businessId),
+        eq(messages.channelId, recent.channelId), eq(messages.externalMessageId, recent.providerMessageId),
+        eq(messages.direction, "inbound")))
+      .leftJoin(conversations, and(eq(conversations.businessId, messages.businessId),
+        eq(conversations.channelId, messages.channelId), eq(conversations.id, messages.conversationId),
+        isNotNull(conversations.agentVersion)))
+      .orderBy(desc(recent.occurredAt), desc(recent.id));
     return { rows, received };
   }).catch(error => {
     if (error instanceof TenantAccessDenied) notFound();
@@ -113,7 +127,7 @@ async function Inbox({ params, searchParams }: Props) {
       <h2 id="whatsapp-received">Received WhatsApp messages</h2>
       {received.length === 0 ? <p>No WhatsApp messages received yet.</p> : (
         <>
-          <p>Showing up to 25 messages. Open an assigned conversation to queue a reply.</p>
+          <p>Showing up to 25 messages. Open a linked conversation to review its history and reply options.</p>
           <ul className="whatsapp-received-list">
             {received.map(message => (
               <li key={message.id}>
@@ -122,6 +136,9 @@ async function Inbox({ params, searchParams }: Props) {
                   {message.occurredAt.toISOString().slice(0, 16).replace("T", " ")} UTC
                 </time>
                 <p>{message.body}</p>
+                {message.agent && message.thread
+                  ? <Link href={`/workspaces/${businessId}/assistant?agent=${message.agent}&thread=${message.thread}`}>Open conversation<span className="sr-only"> with +{message.sender}</span></Link>
+                  : <p className="muted">No conversation linked to this message.</p>}
               </li>
             ))}
           </ul>
